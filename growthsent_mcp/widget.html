@@ -1,0 +1,211 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer">
+<title>GrowthSent · Contact support</title>
+<style>
+:root{color-scheme:light;font:15px/1.45 system-ui,-apple-system,sans-serif;color:#242439;background:#f5f5fa}
+*{box-sizing:border-box}body{margin:0}main{max-width:550px;min-height:100vh;margin:auto;background:white;padding:18px 20px 24px}header{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:750;color:#393653;padding-bottom:14px;border-bottom:1px solid #e8e7f0}.brand{width:26px;height:26px;display:grid;place-items:center;color:#fff;background:#514272;border-radius:8px}.brand svg{width:15px;height:15px}h1{font-size:24px;line-height:1.18;letter-spacing:-.035em;margin:18px 0 5px}p{margin:0 0 12px}.sub,small,.message time{color:#625f72;font-size:13px}.sub{margin-bottom:17px}.mini{font-weight:650;color:#534971}label{display:grid;gap:4px;margin:0 0 11px;font-size:13px;font-weight:650}input,select,textarea,button{font:inherit}input,select,textarea{border:1px solid #c9c8d5;border-radius:8px;color:#252437;background:white;width:100%;min-width:0;padding:9px 10px;font-size:15px}textarea{resize:vertical;min-height:82px}button{border-radius:8px;border:1px solid #d3d0df;background:#fff;color:#372f4e;cursor:pointer;min-height:42px;font-size:14px;font-weight:650;padding:8px 12px}button:hover{background:#f3f1f8}button:disabled{background:#eeedf2;color:#6c6878;cursor:wait}button.primary{background:#342d48;border-color:#342d48;color:white}button.primary:hover{background:#4b3c64}:focus-visible{outline:3px solid #8664d4;outline-offset:2px}[hidden]{display:none!important}.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.notice:not(:empty){border-left:3px solid #8a72bd;background:#f6f3fb;margin:12px 0;padding:8px 10px;font-size:14px}.error:not(:empty){border-color:#b14b48;color:#762c2a;background:#fff6f4}.messages{list-style:none;margin:12px 0;padding:0;display:grid;gap:8px}.message{background:#f5f4f9;border-radius:10px;padding:9px 12px}.message.staff{border-left:3px solid #846cb0}.message p{white-space:pre-wrap;overflow-wrap:anywhere;margin:2px 0}.message strong{font-size:13px}.message time{margin-left:8px;font-size:11px}.panel{border-top:1px solid #e6e4ed;margin-top:14px;padding-top:12px}.badge{font-size:12px;color:#51496b;padding:3px 8px;background:#f0edf6;border-radius:12px}.expand-bar{font-size:13px;text-align:right;margin:0 0 12px}.expand-bar a{color:#4b3c64;text-underline-offset:3px}.foot{font-size:12px;margin:16px 0 0;color:#625f72}.tools{margin-top:12px}#subjectTitle{overflow-wrap:anywhere}
+</style></head>
+<body><main>
+<p id="expandBar" class="expand-bar" hidden><a id="expand" target="_blank" rel="noopener noreferrer">Open full support page (new tab)</a></p>
+<header><span class="brand" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><path d="M4 5h16v11H9l-5 4V5zM8 9h8" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/></svg></span> GrowthSent <span aria-hidden="true">/</span> Support</header>
+<section id="compose"><h1>Contact the team</h1><p class="sub">Send a private message. No email account needed.</p>
+<form id="createForm"><label>Topic<select id="space" name="space" required></select></label>
+<label>Your name or alias<input id="name" name="name" maxlength="80" required></label>
+<label>Subject<input id="subject" name="subject" maxlength="160" required></label>
+<label>Message<textarea id="body" name="body" maxlength="8000" required></textarea></label>
+<button class="primary" type="submit">Send message</button></form>
+<p class="foot">After sending, save your private link to return for replies.</p></section>
+<section id="conversation" hidden><div class="row"><h1 id="subjectTitle" tabindex="-1">Your conversation</h1></div>
+<div class="row"><span class="badge" id="threadSpace"></span><span class="mini" id="threadStatus"></span></div>
+<ol id="messages" class="messages" aria-label="Messages"></ol>
+<form id="replyForm"><label>Your reply<textarea id="reply" maxlength="8000" required></textarea></label><button type="submit" class="primary">Send reply</button></form>
+<p class="sub" id="closed" hidden>This conversation is closed. You can still read its messages.</p>
+<div class="row tools"><button type="button" id="refresh">Check for replies</button><button type="button" id="privateLink" aria-expanded="false" aria-controls="savePanel">Save private link</button></div>
+<div class="tools"><button type="button" id="newThread" aria-controls="newPanel" aria-expanded="false">Start another conversation</button></div>
+<section id="newPanel" class="panel" hidden><p class="sub">Save your private link first if you want to return to this conversation.</p><div class="row"><button type="button" id="confirmNew">Start new message</button><button type="button" id="cancelNew">Keep this conversation</button></div></section>
+<section id="savePanel" class="panel" hidden><label>Private return link<input readonly id="resume" autocomplete="off" spellcheck="false"></label><p class="sub">Anyone with this link can read and reply until it expires or is revoked. Keep it private. Full-page handoff access lasts up to one hour; other new links last up to 30 days.</p><button type="button" id="copy">Copy link</button></section>
+</section><p class="notice" id="notice" role="status"></p><p class="notice error" id="error" role="alert"></p>
+</main><script>
+(() => {
+  "use strict";
+  const el = id => document.getElementById(id);
+  const titles = new Map([["apps","Apps & integrations"],["billing","Billing"],["privacy","Privacy"],["bugs","Report a bug"],["general","General support"]]);
+  const safeLabels = new Set("app apps account dashboard projects settings profile billing pricing payment payments subscription subscriptions invoice invoices checkout privacy legal terms security bugs bug reports support help contact careers jobs apply founder general feedback docs products integrations features home about faq plans".split(" "));
+  let sourcePath, token, threadId, busy=false, dirty=false, recoveryFailed=false;
+  let currentRoute=Object.fromEntries(new URLSearchParams(location.search));
+  const tell = (message = "", error = "") => { el("notice").textContent=message; el("error").textContent=error; };
+  const textNode = (tag,text) => {const node=document.createElement(tag);node.textContent=text;return node;};
+  function setRoute(context) {
+    let spaces = [...new Set(String(context.spaces || "").split(",").filter(s=>titles.has(s)))];
+    if (!spaces.length) spaces=["general"];
+    const options=spaces.map(s => {const option=textNode("option",titles.get(s)); option.value=s; return option;});
+    el("space").replaceChildren(...options);
+    el("space").value=spaces.includes(context.space)?context.space:(spaces.includes("general")?"general":spaces[0]);
+    const path = typeof context.path === "string" ? context.path.split(/[?#]/,1)[0] : "";
+    sourcePath = path.startsWith("/") ? "/" + path.split("/").filter(Boolean).slice(0,8).map(p => safeLabels.has(p) ? p : ":page").join("/") : undefined;
+  }
+  setRoute(currentRoute);
+  document.getElementById("createForm").addEventListener("input",()=>{dirty=true;});
+  window.addEventListener("message", e => {
+    if (parent === window || e.source !== parent || !e.data || e.data.type !== "growthsent:route" ||
+        !e.data.context || typeof e.data.context !== "object") return;
+    currentRoute=e.data.context;
+    if (!dirty && !token && !busy) {setRoute(currentRoute);updateExpansion();}
+  });
+  document.addEventListener("keydown", e => {if(e.key==="Escape" && parent!==window) parent.postMessage("growthsent:close","*");});
+  const sessionKey="growthsent:guest:"+location.pathname;
+  const keep=(k,v)=>{try {if(v===null) sessionStorage.removeItem(k);else sessionStorage.setItem(k,JSON.stringify(v));} catch {}};
+  const load=k=>{try{return JSON.parse(sessionStorage.getItem(k));}catch{return null;}};
+  const random=()=>Array.from(crypto.getRandomValues(new Uint8Array(32)),b=>b.toString(16).padStart(2,"0")).join("");
+  const pending=new Map();
+  async function attempt(kind,payload,callback) {
+    const slot=sessionKey+":pending:"+kind;
+    const sig=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(JSON.stringify(payload)))),x=>x.toString(16).padStart(2,"0")).join("");
+    let prior=pending.get(slot)||load(slot);
+    if(prior && prior.sig!==sig) throw new Error("An earlier send is unconfirmed. Restore its original text and retry before sending something different.");
+    if(!prior){prior={sig,key:random(),proof:random()};pending.set(slot,prior);keep(slot,prior);}
+    try {
+      const value=await callback({"Idempotency-Key":prior.key,...(kind==="create"?{"X-GrowthSent-Recovery":prior.proof}:{})});
+      pending.delete(slot);keep(slot,null);return value;
+    } catch(err) {
+      // These statuses are returned before any mutation. Free the rejected
+      // operation so a visitor can correct invalid content. Network/5xx
+      // failures are ambiguous: keep the same identifiers for retry.
+      if([400,404,413,415,422].includes(err.status)){pending.delete(slot);keep(slot,null);}
+      throw err;
+    }
+  }
+  async function api(url, payload, credential, extra={}) {
+    const headers = {Accept:"application/json",...extra};
+    if(payload) headers["Content-Type"]="application/json";
+    if(credential) headers.Authorization="Bearer "+credential;
+    const response=await fetch(url,{method:payload?"POST":"GET",headers,body:payload?JSON.stringify(payload):undefined,
+      mode:"same-origin",credentials:"omit",cache:"no-store",redirect:"error",referrerPolicy:"no-referrer"});
+    if(!response.ok) {
+      const errors={404:"This conversation link is invalid or no longer available.",409:"This operation conflicts with the saved request or this conversation is closed. Refresh before retrying.",422:"Check your input and try again.",429:"Too many requests. Wait a moment and try again."};
+      const err=new Error(errors[response.status] || "The support desk could not complete that request. Try again.");err.status=response.status;throw err;
+    }
+    return await response.json();
+  }
+  function valid(id,key) {
+    return typeof id==="string" && /^[A-Za-z0-9_-]{1,128}$/.test(id) && typeof key==="string" && /^[A-Za-z0-9_-]{16,512}$/.test(key);
+  }
+  function resumeUrl() {const url=new URL(location.pathname, location.origin);url.hash=new URLSearchParams({id:threadId,key:token}).toString();return url.href;}
+  const expansion = document.querySelector("main").dataset.expandOrigin;
+  const expand = el("expand");
+  function updateExpansion() {
+    if (!expansion) return;
+    const url = new URL(expansion);
+    // Only the backend's project binding decides this destination, never a query or postMessage.
+    if (!(url.protocol === "https:" || (url.protocol === "http:" && url.hostname === "127.0.0.1"))) return;
+    const spaces = Array.from(el("space").options, option => option.value);
+    url.search = new URLSearchParams({spaces:spaces.join(","), space:el("space").value});
+    // Never put the durable credential in a cross-origin link.
+    expand.href=url.href;el("expandBar").hidden=false;
+  }
+  expand.addEventListener("click",e=>{
+    if(!expansion || !valid(threadId,token)) return;
+    e.preventDefault();
+    if(busy || recoveryFailed) return;
+    const popup=window.open("about:blank","_blank");
+    if(!popup) {tell("","Allow the support tab to open, then try again.");return;}
+    popup.opener=null;
+    task(async()=>{try{
+      const res=await api(endpoint()+"/handoff",{origin:expansion},token);
+      if(res.origin!==expansion || !valid(threadId,res.code)) throw new Error("The support page changed; reopen the widget.");
+      const dest=new URL(expand.href);dest.hash=new URLSearchParams({id:threadId,handoff:res.code});popup.location.replace(dest.href);
+    }catch(err){popup.close();throw err;}});
+  });
+  updateExpansion();
+  el("space").addEventListener("change", updateExpansion);
+  function render(thread) {
+    if(!thread || thread.id!==threadId || !Array.isArray(thread.messages)) throw new Error("The support desk returned an unreadable conversation.");
+    el("compose").hidden=true;el("conversation").hidden=false;
+    el("subjectTitle").textContent=thread.subject;updateExpansion();
+    el("threadSpace").textContent=titles.get(thread.space)||"Support";
+    el("threadStatus").textContent=thread.status==="closed"?"Closed":"Open";
+    el("replyForm").hidden=thread.status==="closed";el("closed").hidden=thread.status!=="closed";
+    el("messages").replaceChildren(...thread.messages.map(m=>{
+      const item=document.createElement("li");item.className="message"+(m.author==="owner"?" staff":"");
+      item.append(textNode("strong",m.author==="owner"?"Team":"You"));
+      const date=new Date(m.created_at);
+      if(!Number.isNaN(date.getTime())) {const stamp=textNode("time",date.toLocaleString(undefined,{month:"short",day:"numeric",hour:"numeric",minute:"2-digit"}));stamp.dateTime=date.toISOString();item.append(stamp);}
+      item.append(textNode("p",m.body));return item;
+    }));
+  }
+  async function task(work) {
+    if(busy) return;
+    busy=true;tell();document.querySelectorAll("button").forEach(b=>b.disabled=true);
+    try {await work();} catch(e) {tell("", e instanceof TypeError?"Cannot reach the support desk. Check your connection and try again.":e.message);}
+    finally {busy=false;document.querySelectorAll("button").forEach(b=>b.disabled=false);}
+  }
+  el("createForm").addEventListener("submit", e => {
+    e.preventDefault();
+    task(async()=>{
+      const payload={space:el("space").value,name:el("name").value.trim(),subject:el("subject").value.trim(),body:el("body").value.trim()};
+      if(!payload.name||!payload.subject||!payload.body) throw new Error("Enter a name, subject and message before sending.");
+      if(sourcePath) payload.source_path=sourcePath;
+      const result=await attempt("create",payload,headers=>api("api/requests",payload,null,headers));
+      if(!result.thread||!valid(result.thread.id,result.access_token)) throw new Error("Could not read the conversation link from the support desk.");
+      threadId=result.thread.id;token=result.access_token;keep(sessionKey,{id:threadId,key:token});render(result.thread);el("createForm").reset();
+      el("subjectTitle").focus();tell("Message sent. Save your private link to return for replies.");
+    });
+  });
+  const endpoint=()=>"api/requests/"+encodeURIComponent(threadId);
+  el("refresh").addEventListener("click",()=>task(async()=>{
+    render(await api(endpoint(),null,token));recoveryFailed=false;updateExpansion();el("privateLink").hidden=false;tell("Conversation is up to date.");
+  }));
+  el("replyForm").addEventListener("submit",e=>{e.preventDefault();task(async()=>{
+    const body=el("reply").value.trim();if(!body) throw new Error("Write a reply before sending.");
+    render(await attempt("reply:"+threadId,{body},headers=>api(endpoint()+"/replies",{body},token,headers)));el("reply").value="";tell("Reply sent.");
+  });});
+  function toggleNew(on) {
+    el("newPanel").hidden=!on;el("newThread").setAttribute("aria-expanded",String(on));
+    if(on) el("cancelNew").focus(); else el("newThread").focus();
+  }
+  el("newThread").addEventListener("click",()=>toggleNew(el("newPanel").hidden));
+  el("cancelNew").addEventListener("click",()=>toggleNew(false));
+  el("confirmNew").addEventListener("click",()=>{
+    if(busy) return;
+    keep(sessionKey,null);token=undefined;threadId=undefined;recoveryFailed=false;dirty=false;
+    el("reply").value="";el("messages").replaceChildren();el("resume").value="";
+    el("privateLink").hidden=false;el("privateLink").setAttribute("aria-expanded","false");
+    el("savePanel").hidden=true;el("newPanel").hidden=true;el("newThread").setAttribute("aria-expanded","false");
+    el("conversation").hidden=true;el("compose").hidden=false;
+    if(location.hash) history.replaceState(null,"",location.pathname+location.search);
+    el("createForm").reset();setRoute(currentRoute);updateExpansion();tell();el("space").focus();
+  });
+  el("privateLink").addEventListener("click",()=>{
+    if(recoveryFailed || !token) return;
+    const panel=el("savePanel");panel.hidden=!panel.hidden;
+    el("privateLink").setAttribute("aria-expanded",String(!panel.hidden));
+    el("resume").value=panel.hidden?"":resumeUrl();
+    if(!panel.hidden) {el("resume").focus();el("resume").select();}
+  });
+  el("copy").addEventListener("click",async()=>{
+    try {await navigator.clipboard.writeText(resumeUrl());tell("Private link copied.");}
+    catch {el("resume").focus();el("resume").select();tell("Copy the selected link to save it.");}
+  });
+  const fragment=new URLSearchParams(location.hash.slice(1));
+  if(location.hash) {history.replaceState(null,"",location.pathname+location.search);keep(sessionKey,null);}
+  else {const saved=load(sessionKey);if(saved && valid(saved.id,saved.key)){fragment.set("id",saved.id);fragment.set("key",saved.key);}}
+  if(fragment.has("handoff")){
+    const id=fragment.get("id"), code=fragment.get("handoff");
+    el("compose").hidden=true;
+    if(!valid(id,code)){tell("","The handoff is incomplete. Reopen the full page from the widget.");return;}
+    task(async()=>{const res=await api("api/requests/"+encodeURIComponent(id)+"/redeem",{code});
+      if(!valid(id,res.access_token)) throw new Error("Cannot open this conversation.");
+      threadId=id;token=res.access_token;keep(sessionKey,{id,key:token});render(await api(endpoint(),null,token));
+    });return;
+  }
+  if(fragment.has("key")||fragment.has("id")) {
+    const id=fragment.get("id"), key=fragment.get("key");
+    if(!valid(id,key)) {el("compose").hidden=true;tell("","This private link is incomplete. Reopen the full link you saved.");return;}
+    token=key;threadId=id;keep(sessionKey,{id,key});el("compose").hidden=true;el("conversation").hidden=false;
+    el("replyForm").hidden=true;el("privateLink").hidden=true;el("threadStatus").textContent="Not loaded";recoveryFailed=true;
+    el("refresh").click();
+  }
+})();
+</script></body></html>

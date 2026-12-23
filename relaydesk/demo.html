@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer"><title>GrowthSent · Support desk</title>
+<style>
+:root{color-scheme:light;--ink:#1d302d;--muted:#47615b;--brand:#00695b;--line:#cbdcd5;--bg:#f3f7f3;--paper:#fff;--tone:#e7f5ed;font:16px/1.45 system-ui,sans-serif;color:var(--ink);background:var(--bg)}
+*{box-sizing:border-box}body{margin:0}header,main{max-width:78rem;margin:auto;padding:1rem 1.5rem}header{padding-block:2.5rem 1.5rem;border-bottom:1px solid var(--line)}.brand{font-size:1.1rem;font-weight:800;letter-spacing:-.04em}.tag{display:inline-block;border-radius:2rem;background:var(--tone);color:#185339;padding:.22rem .65rem;font-weight:700;font-size:.75rem;margin-left:.5rem}h1{font-size:clamp(2.2rem,5vw,4.4rem);line-height:1.02;letter-spacing:-.065em;margin:.9rem 0 .5rem}h2,h3{letter-spacing:-.03em;line-height:1.18;margin:.25rem 0 .75rem}h2{font-size:1.55rem}h3{font-size:1.12rem}p{margin:.45rem 0;color:var(--muted)}main{padding-bottom:3rem}.views,.actions{display:flex;flex-wrap:wrap;gap:.55rem;align-items:center}.views{margin:.55rem 0 1rem}.grid{display:grid;grid-template-columns:minmax(0,.85fr) minmax(0,1.15fr);gap:1rem;align-items:start}.card{min-width:0;background:var(--paper);border:1px solid var(--line);border-radius:1.15rem;padding:clamp(1rem,3vw,1.65rem)}.stack,form{display:grid;gap:.75rem}.group{padding-top:1rem;margin-top:1rem;border-top:1px solid var(--line)}label{display:grid;gap:.3rem;font-size:.88rem;font-weight:650}input,select,textarea,button{font:inherit;color:inherit}input,select,textarea{width:100%;min-height:2.75rem;padding:.52rem .72rem;border:1px solid #a6bbb2;border-radius:.55rem;background:white}textarea{resize:vertical}button{cursor:pointer;min-height:2.75rem;border:1px solid var(--line);border-radius:.55rem;background:white;padding:.5rem .9rem;font-weight:650;line-height:1.22}button.primary,button[aria-pressed=true]{background:var(--brand);border-color:var(--brand);color:white}button:disabled{cursor:wait;opacity:.65}button:hover:not(:disabled){border-color:var(--brand)}:focus-visible{outline:3px solid #bd5500;outline-offset:2px}.small{color:var(--muted);font-size:.86rem}.status{min-height:1.5rem;margin:0 0 .7rem;font-size:.9rem;color:#21533f}.status[data-error=true]{color:#922b16}.list,.messages{padding:0;margin:.7rem 0;list-style:none}.list button{width:100%;text-align:left;overflow-wrap:anywhere}.list li+li,.messages li+li{margin-top:.52rem}.bubble{border-left:3px solid #8abca0;padding:.6rem .75rem;background:#f2f7f3;border-radius:0 .6rem .6rem 0}.bubble p{white-space:pre-wrap;color:var(--ink);overflow-wrap:anywhere}.bubble small{color:var(--muted)}.thread h3,.thread p{overflow-wrap:anywhere}[hidden]{display:none!important}@media(max-width:760px){header,main{padding-inline:1rem}.grid{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<header><span class="brand">GrowthSent</span><span class="tag">Local demo</span><h1>Support desk</h1><p>One private conversation from the first question to the founder’s reply. No email is sent.</p></header>
+<main>
+<nav class="views" aria-label="Choose a workspace"><button id="viewVisitor" type="button" aria-controls="visitor" aria-pressed="true">Visitor view</button><button id="viewOwner" type="button" aria-controls="owner" aria-pressed="false">Founder inbox</button></nav>
+<p id="feedback" class="status" role="status" aria-live="polite"></p>
+<section id="visitor" class="grid" aria-label="Visitor workspace">
+<div class="card"><h2>Start a conversation</h2><form id="create" autocomplete="off">
+<label for="space">Space<select id="space"><option value="general">General</option><option value="apps">Apps</option><option value="billing">Billing</option><option value="bugs">Bugs</option><option value="privacy">Privacy</option></select></label>
+<label for="name">Your name<input id="name" required maxlength="80" placeholder="e.g. Maya"></label>
+<label for="subject">Subject<input id="subject" required maxlength="160" placeholder="What can we help you with?"></label>
+<label for="body">Message<textarea id="body" required rows="4" maxlength="8000"></textarea></label>
+<div><button class="primary" type="submit">Send request</button></div></form></div>
+<div class="card"><h2>Your conversation</h2><p class="small">After sending, your thread ID and private access key appear here. Save both privately to return later. Anyone with both can read and reply. This page forgets them when reloaded.</p>
+<form class="group" id="openVisitor" autocomplete="off"><label for="threadId">Thread ID<input id="threadId" required spellcheck="false" autocapitalize="none"></label><label for="visitorToken">Private access key<input id="visitorToken" type="password" required autocomplete="off" spellcheck="false" autocapitalize="none"></label>
+<div class="actions"><button type="submit">Open / refresh thread</button><button type="button" id="reveal" aria-pressed="false">Show key</button></div></form>
+<div id="visitorDetail" class="thread group" hidden><h3 id="visitorTitle"></h3><p id="visitorMeta" class="small"></p><ol id="visitorMessages" class="messages" aria-label="Visitor thread messages"></ol>
+<form id="visitorReply" autocomplete="off"><label for="visitorBody">Your reply<textarea id="visitorBody" required rows="2" maxlength="8000"></textarea></label><div><button type="submit" class="primary">Send visitor reply</button></div></form></div></div>
+</section>
+<section id="owner" class="grid" aria-label="Founder workspace" hidden>
+<div class="card"><h2>Founder inbox</h2><p class="small">Use the owner token you configured when starting the server. It’s kept only in this page’s memory.</p>
+<form class="group" id="access" autocomplete="off"><label for="ownerToken">Owner token<input type="password" id="ownerToken" required autocomplete="off" spellcheck="false" autocapitalize="none"></label><div class="actions"><button type="submit" class="primary">Open inbox</button><button type="button" id="lock">Lock inbox</button></div></form>
+<div id="ownerList" class="group" hidden><form id="listForm"><label for="filter">Filter by space<select id="filter"><option value="">All spaces</option><option value="general">General</option><option value="apps">Apps</option><option value="billing">Billing</option><option value="bugs">Bugs</option><option value="privacy">Privacy</option></select></label><div><button type="submit">Refresh inbox</button></div></form><ul class="list" aria-label="Support requests" id="threads"></ul><p class="small" id="listNote"></p></div></div>
+<div class="card"><h2>Conversation</h2><p id="ownerHint" class="small">Open your inbox, then select a request to read its messages.</p>
+<div id="ownerDetail" class="thread" hidden><h3 id="ownerTitle"></h3><p id="ownerMeta" class="small"></p><ol id="ownerMessages" class="messages" aria-label="Founder thread messages"></ol>
+<div class="actions"><button type="button" id="changeStatus"></button></div><form class="group" id="ownerReply" autocomplete="off"><label for="ownerBody">Founder reply<textarea id="ownerBody" required rows="3" maxlength="8000"></textarea></label><div><button type="submit" class="primary">Send founder reply</button></div></form></div></div></section>
+</main>
+<script>
+'use strict';
+(() => {
+const el = id => document.getElementById(id), val = id => el(id).value.trim(), show = (id, yes) => { el(id).hidden = !yes; };
+const lists = window.document;
+let activeVisitor = '', activeOwner = '', ownerKey = '', busy = false;
+function notice(message, error = false) { el('feedback').textContent = message; el('feedback').dataset.error = String(error); }
+function action(fn) { return async event => {
+  event.preventDefault(); if (busy) return; busy = true; notice('Working…');
+  const controls = [...document.querySelectorAll('button,input,textarea,select')]; controls.forEach(c => c.disabled = true);
+  try { await fn(); } catch (e) { notice(e.message || 'Could not complete this action.', true); }
+  finally { busy = false; controls.forEach(c => c.disabled = false); }
+}; }
+async function api(path, key = '', body = undefined, method = body === undefined ? 'GET' : 'POST') {
+  const url = new URL(path, location.origin);
+  if (url.origin !== location.origin || !url.pathname.startsWith('/api/')) throw new Error('Invalid request destination.');
+  const headers = {Accept:'application/json'};
+  if (key) headers.Authorization = 'Bearer ' + key;
+  if (body !== undefined) headers['Content-Type'] = 'application/json';
+  let res;
+  try { res = await fetch(url, {method,headers,body:body === undefined ? undefined:JSON.stringify(body),mode:'same-origin',credentials:'omit',cache:'no-store',redirect:'error',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(15000)}); }
+  catch { throw new Error('Could not reach the local desk. Refresh the thread before retrying a send.'); }
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const detail = typeof data.detail === 'string' ? data.detail : typeof data.error === 'string' ? data.error : 'Check your input and access key.';
+    throw new Error('Request failed (' + res.status + '). ' + detail);
+  }
+  return data;
+}
+function idpart(s) { if (!s || /[^a-zA-Z0-9_-]/.test(s)) throw new Error('Enter a valid thread ID.'); return encodeURIComponent(s); }
+function put(id, text) { el(id).textContent = text; }
+function clearThread(side) { show(side+'Detail', false); put(side+'Title',''); put(side+'Meta',''); el(side+'Messages').replaceChildren(); el(side+'Body').value=''; if (side === 'owner') {activeOwner='';show('ownerHint',true);} else activeVisitor=''; }
+function render(side, result) {
+  const thread = result.thread || result, rows = result.messages || thread.messages;
+  if (!thread.id || !Array.isArray(rows)) throw new Error('The server returned an unexpected thread format.');
+  put(side+'Title',thread.subject || 'Untitled request'); put(side+'Meta',[thread.space,thread.status,thread.name].filter(Boolean).join(' · '));
+  const entries = rows.map(m => {
+    const li = lists.createElement('li'), meta = lists.createElement('small'), msg = lists.createElement('p');
+    const time = new Date(m.created_at);
+    meta.textContent = (m.author || 'Message') + (Number.isNaN(time.getTime()) ? '' : ' · ' + time.toLocaleString());
+    msg.textContent = m.body || ''; li.className='bubble'; li.append(meta,msg); return li;
+  });
+  el(side+'Messages').replaceChildren(...entries);
+  const closed = thread.status==='closed';
+  show(side+'Reply',!closed);
+  if (side==='owner') { el('changeStatus').dataset.next=closed?'open':'closed'; put('changeStatus',closed?'Reopen request':'Close request'); }
+   show(side+'Detail',true);
+  if (side==='owner') {activeOwner=thread.id; show('ownerHint',false);} else activeVisitor=thread.id;
+}
+const path = (side,id) => (side==='owner' ? '/api/owner/threads/':'/api/requests/') + idpart(id);
+async function loadThread(side,id,key) { const result=await api(path(side,id),key); render(side,result); }
+function lock() { ownerKey=''; el('ownerToken').value=''; clearThread('owner'); show('ownerList',false); el('threads').replaceChildren(); put('listNote',''); }
+function switchView(side) {
+  const v = side==='visitor'; show('visitor',v); show('owner',!v); el('viewVisitor').setAttribute('aria-pressed',String(v)); el('viewOwner').setAttribute('aria-pressed',String(!v)); notice('');
+}
+el('viewVisitor').addEventListener('click',()=>switchView('visitor')); el('viewOwner').addEventListener('click',()=>switchView('owner'));
+el('create').addEventListener('submit',action(async ()=>{
+  const result=await api('/api/requests','',{space:val('space'),name:val('name'),subject:val('subject'),body:val('body')});
+  const id=result.thread?.id, key=result.access_token; if (!id || !key) throw new Error('Creation response did not include a private access key. Do not resend without checking.');
+  clearThread('visitor'); el('threadId').value=id; el('visitorToken').value=key; conceal(); el('create').reset();
+  try { await loadThread('visitor',id,key); } catch { notice('Request received. Save your thread ID and access key, then choose Open / refresh thread.',true); return; }
+  notice('Request received. Save your thread ID and private key.');
+}));
+el('openVisitor').addEventListener('submit',action(async ()=>{clearThread('visitor'); await loadThread('visitor',val('threadId'),val('visitorToken')); notice('Conversation up to date.');}));
+for (const field of ['threadId','visitorToken']) el(field).addEventListener('input',()=>clearThread('visitor'));
+function conceal() { el('visitorToken').type='password'; el('reveal').setAttribute('aria-pressed','false'); put('reveal','Show key'); }
+el('reveal').addEventListener('click',()=>{ if(el('visitorToken').type==='text') conceal(); else {el('visitorToken').type='text';el('reveal').setAttribute('aria-pressed','true');put('reveal','Hide key');} });
+async function loadList(key) {
+  clearThread('owner'); el('threads').replaceChildren(); put('listNote','');
+  const space=val('filter'); const result=await api('/api/owner/threads'+(space?'?space='+encodeURIComponent(space):''),key);
+  if (!Array.isArray(result.threads)) throw new Error('Unexpected inbox format.');
+  const rows = result.threads.filter(t=>!space || t.space===space);
+  el('threads').replaceChildren(...rows.map(t=>{
+    const li=lists.createElement('li'),button=lists.createElement('button');button.type='button';button.dataset.id=t.id;
+    button.textContent=(t.subject || 'Untitled request')+' · '+(t.space || 'General')+(t.status?' · '+t.status:'');
+    button.addEventListener('click',action(async ()=>{clearThread('owner');await loadThread('owner',t.id,ownerKey);notice('Conversation opened.');}));
+    li.append(button); return li;
+  })); put('listNote',rows.length?'Showing '+rows.length+' request'+(rows.length===1?'':'s')+'.':'No requests in this view.'); show('ownerList',true);
+}
+el('access').addEventListener('submit',action(async ()=>{const key=val('ownerToken'); lock(); await loadList(key); ownerKey=key; notice('Inbox unlocked.');}));
+el('lock').addEventListener('click',()=>{lock();notice('Inbox locked.');});
+for (const [id,evt] of [['listForm','submit'],['filter','change']]) el(id).addEventListener(evt,action(async ()=>{await loadList(ownerKey);notice('Inbox up to date.');}));
+for (const side of ['visitor','owner']) el(side+'Reply').addEventListener('submit',action(async ()=>{
+  const founder=side==='owner', id=founder?activeOwner:activeVisitor, key=founder?ownerKey:val('visitorToken');
+  if (!id || !key) throw new Error('Reopen the conversation before replying.');
+  await api(path(side,id)+'/replies',key,{body:val(side+'Body')}); el(side+'Body').value='';
+  try {await loadThread(side,id,key);notice('Reply sent.');} catch {notice('Reply sent, but the thread could not be refreshed. Reopen it before sending another.',true);}
+}));
+el('changeStatus').addEventListener('click',action(async ()=>{
+  const id=activeOwner, status=el('changeStatus').dataset.next;
+  const result=await api(path('owner',id),ownerKey,{status},'PATCH');
+  render('owner',result); notice(status==='closed'?'Request closed.':'Request reopened.');
+  const listButton=[...el('threads').querySelectorAll('button')].find(b=>b.dataset.id===id);
+  if(listButton) {const t=result.thread||result;listButton.textContent=t.subject+' · '+t.space+' · '+t.status;}
+}));
+window.addEventListener('pagehide',()=>{lock(); clearThread('visitor'); for(const id of ['threadId','visitorToken']) el(id).value=''; conceal();});
+})();
+</script>
+</body></html>

@@ -1,0 +1,2 @@
+# Optional; local-only GrowthSent installs do not need the AWS SDK.
+boto3==1.45.7

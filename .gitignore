@@ -1,69 +1,26 @@
-# Dependencies
-node_modules
-.pnpm-store
-
-# Environment variables
+.venv/
+.uv-cache/
+__pycache__/
+.pytest_cache/
+node_modules/
+.next/
+*.sqlite3*
 .env
-.env.local
-.env.development.local
-.env.test.local
-.env.production.local
+
+.local-growthsent/
+mail-spool/
+*.eml
+
 .env.*
 !.env.example
-
-# Build output
-dist
-build
-.next
-
-# IDE & OS
-.DS_Store
-*.suo
-*.ntvs*
-*.njsproj
-*.sln
-*.sw?
-*.zip
-*.tgz
-
-.vercel
-.opencode/
-session-*.md
-session-latest/
-.smoke*.mjs
-/ssm-*.json
-my-clerk-app/.git_backup/
-my-clerk-app/.clerk/
-
-# Downloaded CLI binaries
-/tools/duckdb/
-/tools/rclone/
-/tools/rclone-win/
-
-# Local captures, reports, and tool state
-/Screenshot*.png
-/.pytest_cache/
-/.mypy_cache/
-/.ruff_cache/
-/.coverage
-/coverage/
-/tmp/
-*.tsbuildinfo
-*.eslintcache
-
-# Common Crawl ingestion outputs (reproducible, potentially large)
-/artifacts/
-/scratch/
-**/__pycache__/
-*.pyc
-**/.wrangler/
-
-# Generated local Common Crawl samples and diagnostics
-/*.parquet
-/sample*.jsonl
-/sample.warc.wat.gz
-/wat.paths.gz
+.aws/
+.growthsent-runtime/
+*.sqlite
+*.sqlite-*
+*.db
+*.db-*
+*.pem
+*.key
 *.log
-
-# Superseded local GCP/R2 release; the reviewed -v2 archive is tracked.
-/deployment/common-crawl-gcp-r2-25k/growthsent-common-crawl-gcp-r2-25k.tar.gz
+workspace-data/
+backups/

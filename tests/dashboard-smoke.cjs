@@ -1,0 +1,28 @@
+const assert=require('node:assert/strict'),vm=require('node:vm'),fs=require('node:fs');
+const {URL,URLSearchParams}=require('node:url');
+(async()=>{
+const origin=process.env.GROWTHSENT_TEST_ORIGIN||'http://127.0.0.1:8096',tag={classList:{add(){},remove(){},toggle(){}},addEventListener(){},setAttribute(){},focus(){},close(){}};
+let backing='',alerts=[],cookie='',pending=()=>Promise.resolve();
+const root={...tag,set innerHTML(v){backing=v},get innerHTML(){return backing},querySelector(){return null}};
+const document={...tag,title:'',querySelector:q=>q==='#root'?root:q==='#toast'?{...tag,set textContent(v){alerts.push(v)}}:tag,querySelectorAll:()=>[],getElementById:()=>null};
+const location={origin,hash:'#home'},history={replaceState(a,b,h){location.hash=h}};
+const sandbox={crypto:require('node:crypto').webcrypto,document,URL,URLSearchParams,location,history,window:tag,confirm:()=>true,console,setTimeout,clearTimeout,matchMedia:()=>({matches:false}),FormData:class {constructor(f){this.val=f.values}get(name){return this.val[name]}},fetch:async(path,opt)=>{await pending(path);const r=await fetch(origin+path,{...opt,headers:{...opt.headers,origin,...(cookie?{cookie}:{})}});const set=r.headers.get('set-cookie');if(set)cookie=set.split(';')[0];return r}};
+const context=vm.createContext(sandbox),run=s=>vm.runInContext(s,context);
+for(const name of ['data.js','mail.js','app.js']){const r=await fetch(origin+'/'+name);assert.equal(r.status,200);vm.runInContext(await r.text(),context,{filename:name})}
+async function nav(h){location.hash=h;await run('navigate()')}
+function form(id,values,dataset={}){return {id,values,dataset,isConnected:true,reset(){},closest(){return tag},querySelector(){return {...tag,textContent:''}}}}
+const save=async f=>{sandbox.f=f;return run('saveForm(f)')};
+assert.match(backing,/A place for/);
+await nav('#projects');assert.match(backing,/name="password"/);await save(form('login',{email:process.env.GROWTHSENT_TEST_EMAIL||'ui-check@example.test',password:process.env.GROWTHSENT_TEST_PASSWORD||'isolated-test-pass-2x'}));await nav('#projects');assert.match(backing,/No projects yet/);assert.doesNotMatch(backing,/<aside/);
+await save(form('project-form',{name:'First mailbox',origin:'http://127.0.0.1:3000'},{id:''}));const first=location.hash.split('/')[1];assert.match(first,/^[a-f0-9]{32}$/);await nav(location.hash);assert.match(run('listPane()'),/You’re all caught up/);
+await nav('#project/'+first+'/setup');assert.match(backing,new RegExp('/p/'+first));
+await save(form('project-form',{name:'First mailbox',origin:'http://127.0.0.1:3008'},{id:first}));assert.match(backing,/127.0.0.1:3008/);
+const r=await fetch(origin+'/p/'+first+'/api/requests',{method:'POST',headers:{'Content-Type':'application/json','Idempotency-Key':require('node:crypto').randomUUID(),'X-GrowthSent-Recovery':require('node:crypto').randomBytes(32).toString('hex')},body:JSON.stringify({space:'bugs',name:'Visitor One',subject:'Real widget report',body:'original visitor text'})});assert.equal(r.status,201);const visitor=await r.json();
+await nav('#project/'+first+'/bugs');assert.match(run('reader()'),/original visitor text/);await save(form('reply',{body:'Founder response through controller'}));assert.match(run('reader()'),/Founder response through controller/);const vr=await fetch(origin+'/p/'+first+'/api/requests/'+visitor.thread.id,{headers:{Authorization:'Bearer '+visitor.access_token}});assert.ok((await vr.json()).messages.some(x=>x.author==='owner'&&x.body==='Founder response through controller'));
+sandbox.btn={...tag,isConnected:true};await run('toggle(btn)');assert.match(run('listPane()'),/No bug reports here/);await run("status='closed';loadList()");assert.match(run('reader()'),/Reopen/);await run('toggle(btn)');await run("status='open';query='visitor text';loadList()");assert.match(run('reader()'),/Founder response through controller/);await run("query='no match';loadList()");assert.match(run('listPane()'),/No conversations match/);
+await nav('#projects');await save(form('project-form',{name:'Second mailbox',origin:''},{id:''}));const second=location.hash.split('/')[1];assert.notEqual(first,second);await nav(location.hash);assert.match(run('listPane()'),/You’re all caught up/);assert.doesNotMatch(run('reader()'),/Real widget report/);await nav('#project/'+first+'/inbox');assert.match(run('reader()'),/Founder response through controller/);
+let hold,signal;const gate=new Promise(r=>hold=r),seen=new Promise(r=>signal=r);pending=async path=>{if(path.includes('/'+first+'/threads?')){signal();await gate}};const delayed=run('loadList(true)');await seen;await nav('#project/'+second+'/inbox');hold();await delayed;assert.match(run('listPane()'),/You’re all caught up/);assert.equal(run('data'),null);assert.equal(run('selected'),'');
+if(process.env.GROWTHSENT_TEST_HARDENED==='1'){await nav('#project/'+first+'/inbox');assert.match(run('reader()'),/Revoke visitor link/);await run('revokeLink(btn)');assert.match(alerts.at(-1),/access revoked/);const gone=await fetch(origin+'/p/'+first+'/api/requests/'+visitor.thread.id,{headers:{Authorization:'Bearer '+visitor.access_token}});assert.ok(!gone.ok)}
+await run('signout(btn)');assert.match(backing,/name="password"/);await nav('#project/'+first+'/bugs');assert.match(backing,/name="password"/);assert.doesNotMatch(backing,/original visitor text/);
+console.log('PASS: served JS in DOM shim + real loopback FastAPI: login, empty sidebar-free Projects, create/edit origins, per-project install URL, independent visitor POST, founder reply and visitor read, close/reopen, search, project switch, delayed prior-project response ignored, relogin barrier.');process.exit(0)
+})().catch(e=>{console.error(e);process.exit(1)});

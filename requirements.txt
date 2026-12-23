@@ -1,0 +1,4 @@
+mcp==1.30.0
+fastapi==0.141.1
+uvicorn==0.58.0
+dnspython>=2.7,<3

@@ -1,0 +1,1 @@
+"""GrowthSent repository installer."""

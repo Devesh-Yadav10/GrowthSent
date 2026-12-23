@@ -1,0 +1,157 @@
+{
+  "mail_items": {
+    "name": "growthsent_mail_v1",
+    "type": "search",
+    "definition": {
+      "mappings": {
+        "dynamic": false,
+        "fields": {
+          "project_id": {
+            "type": "token",
+            "normalizer": "none"
+          },
+          "mailbox": {
+            "type": "token",
+            "normalizer": "none"
+          },
+          "folder": {
+            "type": "token",
+            "normalizer": "none"
+          },
+          "thread_id": {
+            "type": "token",
+            "normalizer": "none"
+          },
+          "id": {
+            "type": "token",
+            "normalizer": "none"
+          },
+          "created_at": {
+            "type": "token",
+            "normalizer": "none"
+          },
+          "text": {
+            "type": "string",
+            "analyzer": "lucene.standard"
+          },
+          "to": {
+            "type": "string",
+            "analyzer": "lucene.standard"
+          },
+          "cc": {
+            "type": "string",
+            "analyzer": "lucene.standard"
+          },
+          "subject": [
+            {
+              "type": "string",
+              "analyzer": "lucene.standard"
+            },
+            {
+              "type": "autocomplete",
+              "analyzer": "lucene.standard",
+              "tokenization": "edgeGram",
+              "minGrams": 2,
+              "maxGrams": 15,
+              "foldDiacritics": true
+            }
+          ],
+          "from_addr": [
+            {
+              "type": "string",
+              "analyzer": "lucene.standard"
+            },
+            {
+              "type": "autocomplete",
+              "analyzer": "lucene.standard",
+              "tokenization": "edgeGram",
+              "minGrams": 2,
+              "maxGrams": 15,
+              "foldDiacritics": true
+            }
+          ],
+          "attachments": {
+            "type": "document",
+            "dynamic": false,
+            "fields": {
+              "filename": {
+                "type": "string",
+                "analyzer": "lucene.standard"
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "threads": {
+    "name": "growthsent_threads_v1",
+    "type": "search",
+    "definition": {
+      "mappings": {
+        "dynamic": false,
+        "fields": {
+          "project_id": {
+            "type": "token",
+            "normalizer": "none"
+          },
+          "space": {
+            "type": "token",
+            "normalizer": "none"
+          },
+          "status": {
+            "type": "token",
+            "normalizer": "none"
+          },
+          "subject": [
+            {
+              "type": "string",
+              "analyzer": "lucene.standard"
+            },
+            {
+              "type": "autocomplete",
+              "analyzer": "lucene.standard",
+              "tokenization": "edgeGram",
+              "minGrams": 2,
+              "maxGrams": 15,
+              "foldDiacritics": true
+            }
+          ],
+          "name": [
+            {
+              "type": "string",
+              "analyzer": "lucene.standard"
+            },
+            {
+              "type": "autocomplete",
+              "analyzer": "lucene.standard",
+              "tokenization": "edgeGram",
+              "minGrams": 2,
+              "maxGrams": 15,
+              "foldDiacritics": true
+            }
+          ]
+        }
+      }
+    }
+  },
+  "messages": {
+    "name": "growthsent_support_messages_v1",
+    "type": "search",
+    "definition": {
+      "mappings": {
+        "dynamic": false,
+        "fields": {
+          "project_id": {
+            "type": "token",
+            "normalizer": "none"
+          },
+          "body": {
+            "type": "string",
+            "analyzer": "lucene.standard"
+          }
+        }
+      }
+    }
+  }
+}

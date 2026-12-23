@@ -1,0 +1,49 @@
+// Deterministic guest UI controller checks, not a browser or visual rendering test.
+const test=require('node:test'), assert=require('node:assert/strict');
+const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm'),{webcrypto}=require('node:crypto');
+const script=fs.readFileSync(path.join(__dirname,'../growthsent_mcp/widget.html'),'utf8').match(/<script>([\s\S]*?)<\/script>/)[1];
+const ID='a'.repeat(32),KEY='S'.repeat(43),CODE='C'.repeat(43);
+function harness({hash='',base='http://127.0.0.1:8011',pathname='/p/demo/widget',expansion='http://127.0.0.1:8013',fetch}){
+ const els=new Map(), storage=new Map(),calls=[],popup=[];
+ function el(id){
+  if(els.has(id))return els.get(id);
+  const n={value:'',options:[],events:{},hidden:false,dataset:{},style:{},append(){},setAttribute(){},focus(){},select(){},reset(){},replaceChildren(...c){this.options=c;},addEventListener(k,f){this.events[k]=f;},click(){return this.events.click?.({preventDefault(){}});}};
+  els.set(id,n);return n;
+ }
+ const location={pathname,origin:base,search:'',hash};const window={addEventListener(){},open:()=>({opener:{},location:{replace:s=>popup.push(s)},close(){}})};
+ const ctx={window,parent:window,URL,URLSearchParams,Intl,crypto:webcrypto,TextEncoder,fetch:async(u,o)=>{calls.push([u,o]);return fetch(u,o)},location,
+  sessionStorage:{getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)},
+  history:{replaceState:()=>{location.hash=''}},
+  document:{getElementById:el,querySelector:()=>({dataset:{expandOrigin:expansion}}),querySelectorAll:()=>[],addEventListener(){},createElement:()=>el(Symbol())}};
+ vm.runInNewContext(script,ctx);
+ return {el,location,calls,popup};
+}
+async function wait(f){for(let i=0;i<100;i++){if(f())return;await new Promise(r=>setTimeout(r,10));}assert.fail('controller wait timed out');}
+const thread={id:ID,subject:'Test',status:'open',space:'bugs',messages:[]};
+const ok=x=>({ok:true,json:async()=>x});
+test('guest intake retries carry same operation + independent proof, full-page link never exports durable credential',async()=>{
+ let submits=0;
+ const x=harness({fetch:(u,o)=>{
+  if(u==='api/requests'){if(++submits===1)throw Error('lost');return ok({thread,access_token:KEY});}
+  if(u.endsWith('/handoff')){assert.equal(o.headers.Authorization,'Bearer '+KEY);return ok({origin:'http://127.0.0.1:8013',code:CODE});}
+  assert.fail(u);
+ }});
+ for(const id of ['name','subject','body'])x.el(id).value='Test';
+ const submit=()=>x.el('createForm').events.submit({preventDefault(){}});
+ submit();await wait(()=>x.el('error').textContent==='lost');submit();await wait(()=>x.el('notice').textContent?.startsWith('Message sent'));
+ assert.equal(submits,2);
+ const first=x.calls[0][1].headers,second=x.calls[1][1].headers;
+ assert.equal(first['Idempotency-Key'],second['Idempotency-Key']);assert.equal(first['X-GrowthSent-Recovery'],second['X-GrowthSent-Recovery']);
+ assert.notEqual(first['Idempotency-Key'],first['X-GrowthSent-Recovery']);
+ assert.ok(!String(x.el('expand').href).includes(KEY));
+ x.el('expand').click();await wait(()=>x.popup.length);assert.ok(x.popup[0].includes(CODE)&&!x.popup[0].includes(KEY));
+});
+test('full-page redemption scrubs handoff before first request',async()=>{
+ let seen,dest;
+ const calls=[];
+ const x=harness({hash:'#id='+ID+'&handoff='+CODE,base:'http://127.0.0.1:8013',pathname:'/',expansion:'',fetch:(u,o)=>{
+  calls.push(u);if(u.endsWith('/redeem')){seen=o.body;return ok({access_token:KEY})}
+  dest=o.headers.Authorization;return ok(thread);
+ }});
+ assert.equal(x.location.hash,'');await wait(()=>calls.length===2);assert.equal(JSON.parse(seen).code,CODE);assert.equal(dest,'Bearer '+KEY);
+});
