@@ -26,6 +26,39 @@ for trigger, event, predicate in [
 def binding(db, project_id):
     return db.execute("SELECT p.owner_id,p.origin AS app,s.origin AS page,coalesce(b.epoch,0) AS epoch FROM projects p LEFT JOIN support_pages s ON p.id=s.project_id LEFT JOIN binding_epochs b ON p.id=b.project_id WHERE p.id=?", (project_id,)).fetchone()
 
+def hosted_page_url(catalog, project_id):
+    if not isinstance(project_id, str) or not re.fullmatch(r"[a-f0-9]{32}", project_id):
+        return None
+    # Only the deployment-configured canonical base qualifies. Never use a
+    # client-supplied host, Origin or grant field to build this URL.
+    base = getattr(catalog, "hosted_support_base", None)
+    return base + "/p/" + project_id + "/full/" if base else None
+
+
+def _host_row(db, pid):
+    if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='hosted_support_pages'").fetchone():
+        return None
+    return db.execute("SELECT url,epoch FROM hosted_support_pages WHERE project_id=?", (pid,)).fetchone()
+
+
+def hosted_binding(catalog, pid):
+    url=hosted_page_url(catalog,pid)
+    if not url:return None
+    with catalog._db() as db:
+        db.execute("BEGIN")
+        b=binding(db,pid)
+        h=_host_row(db,pid)
+        if not b or b["page"] or not h or h["url"]!=url or h["epoch"]!=b["epoch"]:
+            return None
+        return url, b["epoch"]
+
+
+def _target(catalog, pid, b):
+    return b["page"] if b["page"] and b["app"]!=b["page"] else (
+        hosted_page_url(catalog, pid) if not b["page"] else None
+    )
+
+
 def issue(catalog, owner, project_id, mode, fingerprint):
     if mode not in ("overlay","overlay_and_page") or not re.fullmatch("[a-f0-9]{64}",fingerprint):
         return None
@@ -33,7 +66,8 @@ def issue(catalog, owner, project_id, mode, fingerprint):
     with catalog._db() as db:
         db.execute("BEGIN IMMEDIATE")
         b=binding(db,project_id)
-        if not b or b["owner_id"]!=owner or (mode=="overlay_and_page" and (not b["page"] or b["page"]==b["app"])): return None
+        if not b or b["owner_id"]!=owner or (mode=="overlay_and_page" and not _target(catalog,project_id,b)):
+            return None
         db.execute("DELETE FROM install_grants WHERE expires_at<=?", (int(time.time()),))
         db.execute("INSERT INTO install_grants VALUES(?,?,?,?,?,?)", (hashlib.sha256(raw.encode()).hexdigest(),project_id,b["epoch"],mode,fingerprint,int(time.time())+600))
     return raw
@@ -43,7 +77,23 @@ def consume(catalog, project_id, raw, plan):
     with catalog._db() as db:
         db.execute("BEGIN IMMEDIATE")
         b=binding(db,project_id)
-        if (not b or plan["app_origin"]!=b["app"] or (plan["mode"]=="overlay_and_page" and not b["page"])
-            or plan.get("support_origin")!=(b["page"] if plan["mode"]=="overlay_and_page" else None)): return False
-        return bool(db.execute("DELETE FROM install_grants WHERE digest=? AND project_id=? AND epoch=? AND mode=? AND fingerprint=? AND expires_at>?",
-                     (hashlib.sha256(raw.encode()).hexdigest(),project_id,b["epoch"],plan["mode"],plan["fingerprint"],int(time.time()))).rowcount)
+        if not b or plan["app_origin"]!=b["app"]:return False
+        dual=plan["mode"]=="overlay_and_page"
+        page=_target(catalog,project_id,b) if dual else None
+        if dual and not page or plan.get("support_origin")!=page:return False
+        used=db.execute("DELETE FROM install_grants WHERE digest=? AND project_id=? AND epoch=? AND mode=? AND fingerprint=? AND expires_at>?",
+                     (hashlib.sha256(raw.encode()).hexdigest(),project_id,b["epoch"],plan["mode"],plan["fingerprint"],int(time.time()))).rowcount
+        if not used:return False
+        current=_host_row(db,project_id)
+        target=page if dual and not b["page"] else None
+        active=current["url"] if current and current["epoch"]==b["epoch"] else None
+        if target!=active:
+            # Rotate the audience even on disable/reenable of the same URL.
+            epoch=b["epoch"]+1
+            db.execute("INSERT INTO binding_epochs VALUES(?,?) ON CONFLICT(project_id) DO UPDATE SET epoch=excluded.epoch",(project_id,epoch))
+            db.execute("CREATE TABLE IF NOT EXISTS hosted_support_pages(project_id TEXT PRIMARY KEY REFERENCES projects(id) ON DELETE CASCADE,url TEXT NOT NULL,epoch INTEGER NOT NULL)")
+            if target:
+                db.execute("INSERT INTO hosted_support_pages VALUES(?,?,?) ON CONFLICT(project_id) DO UPDATE SET url=excluded.url,epoch=excluded.epoch",(project_id,target,epoch))
+            else:
+                db.execute("DELETE FROM hosted_support_pages WHERE project_id=?",(project_id,))
+        return True

@@ -254,6 +254,8 @@ class Catalog:
                              "WHERE s.project_id=? AND s.origin<>p.origin", (project_id,)).fetchone()
         return row["origin"] if row else None
 
+    hosted_page_url = grants.hosted_page_url
+    hosted_binding = grants.hosted_binding
     issue_install_grant = grants.issue
     consume_install_grant = grants.consume
 

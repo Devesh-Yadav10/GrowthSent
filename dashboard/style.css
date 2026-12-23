@@ -29,3 +29,20 @@
 .install-row{margin:7px 0 12px}.install-row input{flex:1;min-width:150px}.setup-card b,.letter h2,.project-card p{overflow-wrap:anywhere}
 .install-row .button{margin:0}.pager{justify-content:flex-end;padding:7px 12px;border-top:1px solid var(--line)}.reader-toolbar .button{min-height:32px;padding:0 8px}
 @media(max-width:490px){.project-top nav .button{font-size:.73rem;min-height:36px;padding-inline:7px}.project-top-inner{gap:5px}.thread .thread-meta time{max-width:70px}.side-logout{padding-bottom:8px}}
+
+/* Owner-only actions stay visually distinct from visitor replies. */
+.reply .compose-tabs{display:flex;justify-content:flex-start;gap:4px;margin:0 0 8px}
+.compose-tabs button{background:transparent;border:0;border-radius:6px;padding:6px 9px;color:var(--muted);font-size:.79rem;font-weight:650}
+.compose-tabs button[aria-pressed="true"]{background:var(--lavender);color:var(--violet-dark)}
+.reply.private-mode,.reply-note.private-msg{background:#fffaf0;border:1px solid #e0cd98}
+.reply.private-mode textarea{background:#fffcf7}
+.move-ticket{display:flex;align-items:center;flex-wrap:wrap;gap:7px;margin:12px 0 0;font-size:.79rem;color:var(--muted)}
+.move-ticket select{border:1px solid var(--line);border-radius:7px;background:white;color:var(--ink);padding:5px 8px}
+.move-ticket .button{font-size:.76rem;min-height:31px}
+.mcp-config{margin-top:17px;border-top:1px solid var(--line);padding-top:14px}.mcp-config summary{cursor:pointer;color:var(--violet-dark);font-weight:650}
+.mcp-config p,.setup-card .setup-check{margin:12px 0}.mcp-config label{display:block;font-size:.8rem;margin:10px 0 4px}
+.mcp-config textarea{width:100%;border:1px solid var(--line);border-radius:8px;padding:10px;color:var(--ink);background:#fff;font:.78rem/1.4 ui-monospace,monospace;resize:vertical}
+.grant-result:not(:empty){margin-top:12px}.setup-card .setup-check{border-left:3px solid var(--violet);padding-left:10px;color:var(--ink)}
+@media(max-width:420px){.reader-toolbar .trail{display:none}.reader-toolbar .icon-actions{flex-wrap:wrap;justify-content:flex-end}.reader-toolbar .button{font-size:.74rem}}
+
+.mcp-config a.mcp-doc-link{color:var(--violet-dark);text-decoration:underline;text-underline-offset:2px}

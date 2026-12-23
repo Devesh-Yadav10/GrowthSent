@@ -30,17 +30,9 @@
     const host = document.createElement("div");
     host.setAttribute("data-growthsent-launcher", "");
     const root = host.attachShadow({mode:"open"});
-    const css = document.createElement("style");
-    css.textContent = `
-      :host{all:initial;position:fixed;bottom:max(16px,env(safe-area-inset-bottom));right:max(16px,env(safe-area-inset-right));z-index:2147483000;color-scheme:light;font:600 14px/1.3 system-ui,sans-serif}
-      *,*::before,*::after{box-sizing:border-box}[hidden]{display:none!important}
-      button{font:inherit;color:#fff;background:#252537;border:1px solid #545367;border-radius:9999px;cursor:pointer;min-height:46px;padding:0 19px;box-shadow:0 4px 16px #14132436}
-      button:hover{background:#39384d}button:focus-visible,iframe:focus-visible{outline:3px solid #7762e8;outline-offset:3px}
-      .wrap{display:grid;justify-items:end;gap:8px}
-      iframe{display:block;background:white;width:min(385px,calc(100vw - 32px));height:min(576px,calc(100vh - 98px));height:min(576px,calc(100dvh - 98px));border:1px solid #d6d5de;border-radius:18px;box-shadow:0 16px 64px #1c193c2b}
-      .mark{display:inline-block;vertical-align:middle;margin-right:8px;position:relative;width:16px;height:12px;border:1.8px solid currentColor;border-radius:4px}
-      .mark::after{content:"";display:block;position:absolute;bottom:-4px;left:3px;width:4px;height:4px;border-left:2px solid currentColor;transform:skewY(-32deg)}
-    `;
+    const css = document.createElement("link");
+    css.rel = "stylesheet"; css.href = new URL("launcher.css", base).href;
+    css.referrerPolicy = "no-referrer";
     const wrap = document.createElement("div"), toggle = document.createElement("button");
     const icon = document.createElement("span"), label = document.createElement("span");
     icon.className = "mark"; icon.setAttribute("aria-hidden","true"); label.textContent = "Support";

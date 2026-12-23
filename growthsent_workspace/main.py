@@ -59,7 +59,7 @@ class WorkspaceHeaders:
         return await self.app(scope, receive, protect)
 
 
-def create_app(*, data_dir=None, base_origin="http://127.0.0.1:8011", mongo_storage=None, public_https=False):
+def create_app(*, data_dir=None, base_origin="http://127.0.0.1:8011", mongo_storage=None, public_https=False, hosted_support_page=False):
     if mongo_storage is not None and data_dir is not None:
         raise ValueError("Choose one storage backend explicitly.")
     origin = urlsplit(base_origin)
@@ -88,6 +88,7 @@ def create_app(*, data_dir=None, base_origin="http://127.0.0.1:8011", mongo_stor
         from .mongo_mail import MongoMailStore
         app.state.catalog = MongoCatalog(mongo_storage)
         app.state.mail_store = MongoMailStore(mongo_storage)
+    app.state.catalog.hosted_support_base = base_origin if public_https or hosted_support_page else None
     app.state.search_mode = mongo_storage.search_mode if mongo_storage is not None else "local"
     from .aws_free import configured_provider
     from .aws_free_api import router as aws_free_router

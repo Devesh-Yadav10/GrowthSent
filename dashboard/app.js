@@ -34,6 +34,10 @@ let mailEnabled=true, searchMode="local", awsSetup=false, founderAuthMode=null, 
 let user=null, projects=[], view='home', pid='', space='inbox', selected='', data=null, rows=[];
 let status='open', query='', offset=0, hasMore=false, drawer=false, reading=false;
 let epoch=0, listRun=0, detailRun=0, searchTimer=0, toastTimer=0, lastProject='';
+let setupState=null,setupRun=0;
+const composeModes=new Map(),drafts=new Map();
+const draftKey=(projectId,threadId,mode)=>JSON.stringify([projectId,threadId,mode]);
+const liveHost=()=>new URL(location.origin).protocol==='https:';
 let listBusy=false, detailBusy=false, listError='', detailError='', projectError='';
 const project=()=>projects.find(p=>p.id===pid);
 const ws=id=>'/projects/'+enc(id);
@@ -78,12 +82,12 @@ async function api(path,{method='GET',body,headers={}}={}){
   if(token)options.headers.Authorization='Bearer '+token;
  }
  if(body!==undefined){options.headers['Content-Type']='application/json';options.body=JSON.stringify(body)}
- let r;try{r=await fetch(API+path,options)}catch{throw new Error('Cannot reach the workspace. Check the local server and try again.')}
+ let r;try{r=await fetch(API+path,options)}catch{throw new Error('Cannot reach the workspace. Check your connection and try again.')}
  let d;try{d=await r.json()}catch{d={}}
  if(!r.ok){const e=new Error(typeof d.detail==='string'?d.detail:'Workspace request failed ('+r.status+').');e.status=r.status;throw e}
  return d
 }
-function resetBox(){resetMail();supportWrite=null;clearTimeout(searchTimer);listRun++;detailRun++;pid='';selected='';data=null;rows=[];query='';offset=0;status='open';hasMore=false;drawer=false;reading=false;listBusy=false;detailBusy=false;listError=detailError=projectError=''}
+function resetBox(){resetMail();setupRun++;setupState=null;composeModes.clear();drafts.clear();supportWrite=null;clearTimeout(searchTimer);listRun++;detailRun++;pid='';selected='';data=null;rows=[];query='';offset=0;status='open';hasMore=false;drawer=false;reading=false;listBusy=false;detailBusy=false;listError=detailError=projectError=''}
 function fail(e){if(e.status===401){logoutLocal();return true}return false}
 function logoutLocal(){if(clerkConfigured&&founderAuthMode==='clerk'){location.assign('/sign-in.html');return}++epoch;resetBox();document.querySelectorAll('dialog[open]').forEach(d=>d.close());user=null;projects=[];lastProject='';view='login';paint();if(location.hash!=='#login')history.replaceState(null,'','#login')}
 function topBar(actions=''){return '<header class="project-top"><div class="project-top-inner">'+brand()+'<nav aria-label="Workspace navigation">'+actions+'</nav></div></header>'}
@@ -96,20 +100,48 @@ function projectsPage(){
 function edit(trigger,id){
  const p=projects.find(x=>x.id===id);
  const d=document.createElement('dialog');d.className='project-dialog';d.setAttribute('aria-labelledby','project-title');
- d.innerHTML='<form id="project-form" data-id="'+esc(p?.id||'')+'"><header><span class="feature-icon">'+icon('apps',20)+'</span><div><h2 id="project-title">'+(p?'Edit project':'Create project')+'</h2><p>'+(mailEnabled?'One project, two private workspaces: Support Desk and Mail.':'One private Support Desk per project.')+'</p></div><button class="iconbtn" type="button" data-act="cancel" aria-label="Close dialog">'+icon('close')+'</button></header><label for="project-name">Project name</label><input id="project-name" name="name" required maxlength="80" value="'+esc(p?.name||'')+'" placeholder="e.g. Studio website"><label for="project-origin">Website origin</label><input id="project-origin" name="origin" type="url" maxlength="300" value="'+esc(p?.origin||'')+'" placeholder="http://127.0.0.1:3000"><small>Enter the exact website origin where the widget runs, without a path. Leave blank on creation to use http://127.0.0.1:3000.</small><p role="alert" class="form-err"></p><div class="project-dialog-actions"><button type="button" class="button plain small" data-act="cancel">Cancel</button><button class="button primary small">'+(p?'Save changes':'Create project')+'</button></div></form>';
+ d.innerHTML='<form id="project-form" data-id="'+esc(p?.id||'')+'"><header><span class="feature-icon">'+icon('apps',20)+'</span><div><h2 id="project-title">'+(p?'Edit project':'Create project')+'</h2><p>'+(mailEnabled?'One project, two private workspaces: Support Desk and Mail.':'One private Support Desk per project.')+'</p></div><button class="iconbtn" type="button" data-act="cancel" aria-label="Close dialog">'+icon('close')+'</button></header><label for="project-name">Project name</label><input id="project-name" name="name" required maxlength="80" value="'+esc(p?.name||'')+'" placeholder="e.g. Studio website"><label for="project-origin">Website origin</label><input id="project-origin" name="origin" type="url" maxlength="300" value="'+esc(p?.origin||'')+'" placeholder="'+(liveHost()?'https://your-app.example':'http://127.0.0.1:3000')+'" '+(liveHost()?'required':'')+'><small>Enter the exact origin where the widget will run (no path). '+(liveHost()?'Use your app’s public HTTPS origin.':'For a local install you can leave this blank to use http://127.0.0.1:3000.')+'</small><p role="alert" class="form-err"></p><div class="project-dialog-actions"><button type="button" class="button plain small" data-act="cancel">Cancel</button><button class="button primary small">'+(p?'Save changes':'Create project')+'</button></div></form>';
  document.body.append(d);d.addEventListener('close',()=>{d.remove();if(trigger.isConnected)trigger.focus()},{once:true});d.showModal();d.querySelector('input').focus()
 }
 function sidebar(){
  const p=project();return '<aside id="workspace-nav" class="sidebar '+(drawer?'drawer':'')+'"><div class="side-top">'+brand()+'<button class="iconbtn close-nav" data-act="drawer" aria-label="Close navigation">'+icon('close')+'</button></div><div class="project-panel"><div class="project-panel-head"><span>PROJECT</span><button class="iconbtn project-plus" data-act="new-project" aria-label="Add project">'+icon('plus',17)+'</button></div><label class="project-select"><span class="visually-hidden">Switch project</span><select id="project-switch">'+projects.map(a=>'<option value="'+esc(a.id)+'" '+(a.id===pid?'selected':'')+'>'+esc(a.name)+'</option>').join('')+'</select></label></div><div class="side-label">SPACES</div><nav aria-label="Inbox spaces">'+keys.map(k=>'<a class="navlink '+(k===space?'selected':'')+'" href="'+dest(pid,k)+'" '+(k===space?'aria-current="page"':'')+'><span class="navicon '+k+'">'+icon(k)+'</span><span>'+DATA[k].label+'</span></a>').join('')+'</nav><div class="side-label tools">WORKSPACE</div>'+(mailEnabled?'<a class="navlink" href="'+dest(pid,'mail/inbox')+'">'+icon('logo')+' Open Mail</a>':'')+'<a class="navlink" href="#projects">'+icon('apps')+' Projects</a><a class="navlink '+(space==='setup'?'selected':'')+'" href="'+dest(pid,'setup')+'">'+icon('code')+' Widget setup</a><div class="side-bottom"><span class="profile">'+esc(initials(user?.email))+'</span><span><b>'+esc(p?.name)+'</b><small>'+esc(user?.email)+'</small></span></div><button class="side-logout" data-act="logout">Sign out</button></aside>'
 }
-function setup(){const p=project();return '<main id="main" class="setup"><div class="kicker">WIDGET SETUP</div><h1>Make room for feedback.</h1><p>Connect your product to this mailbox. Requests sent through its widget appear here, never in another project.</p><div class="setup-card"><span class="feature-icon">'+icon('code',24)+'</span><h2>Install with your coding agent</h2><p>Connect the GrowthSent MCP installer in your coding tool and give it this project’s install URL. Ask it to inspect your app, show a dry run, and install the widget.</p><label class="install-label" for="install-url">Project install URL</label><div class="install-row"><input id="install-url" readonly value="'+esc(install(pid))+'"><button class="button plain small" data-act="copy">Copy URL</button></div><p>Local development only. A loopback URL is reachable on the machine running GrowthSent, not by public website visitors.</p><a class="button plain small" target="_blank" rel="noopener noreferrer" href="'+esc(install(pid))+'/widget?spaces=general,apps,billing,privacy,bugs">Preview available spaces</a><p>This preview lists all available spaces; your installed widget may use fewer. Submitting creates a real support conversation.</p></div>'+approvalForm()+'<h2>Website origin</h2><div class="setup-card"><b>'+esc(p.origin)+'</b><p>This origin is allowed to embed the widget for this project.</p><button class="button plain small" data-edit="'+esc(pid)+'">Edit project</button></div><a class="button plain small" href="'+dest(pid)+'">'+icon('inbox',16)+' Back to inbox</a></main>'}
+function mcpConfig(){
+ return ['[mcp_servers.growthsent]','command = "/absolute/path/GrowthSent/.venv/bin/python"', 'args = '+JSON.stringify(['-m','growthsent_mcp','--repo','/absolute/path/to/your-app','--app-origin',project().origin,'--service-origin',install(pid),'mcp','--allow-apply']), 'env = { PYTHONPATH = "/absolute/path/GrowthSent", GROWTHSENT_INSTALL_GRANT_FILE = "/absolute/private/growthsent-grant" }'].join('\n')
+}
+function hasFullPage(r){return Boolean(r?.support_origin||r?.support_page_url)}
+function setupStatus(){
+ if(!setupState)return 'Checking the project install target…';
+ if(setupState.error)return setupState.error;
+ return 'Project and website origin match. '+(hasFullPage(setupState)?'Overlay and full-page modes are available.':'Overlay is available. Full-page mode needs a configured support page.')+' This checks the target, not whether your code is deployed.'
+}
+async function checkSetup(){
+ const b=epoch,p=pid,n=++setupRun;setupState=null;
+ try{
+  const r=await fetch('/p/'+enc(p)+'/install-options',{credentials:'omit',cache:'no-store',headers:{Accept:'application/json'}});
+  if(!r.ok)throw Error();const o=await r.json();
+  if(!active(b,p)||space!=='setup'||n!==setupRun)return;
+  if(o.project!==p.replaceAll('-','')||o.app_origin!==project().origin)throw Error();
+  setupState=o
+ }catch{if(!active(b,p)||space!=='setup'||n!==setupRun)return;setupState={error:'Could not verify this install URL and website origin. Check the project settings and retry.'}}
+ const node=document.getElementById('setup-status');if(node)node.textContent=setupStatus();
+ const f=document.getElementById('install-grant');
+ if(f){const mode=f.elements.namedItem('mode'),full=mode.querySelector('option[value="overlay_and_page"]');full.disabled=!hasFullPage(setupState);if(full.disabled)mode.value='overlay';f.querySelector('button[type="submit"]').disabled=Boolean(setupState.error)}
+}
+function setup(){const p=project();return '<main id="main" class="setup"><div class="kicker">WIDGET SETUP</div><h1>Connect your app.</h1><p>Install one support button in '+esc(p.name)+'. Visitor messages will arrive in this project’s support desk.</p><div class="setup-card"><span class="feature-icon">'+icon('code',24)+'</span><h2>1. Connect your coding agent</h2><label class="install-label" for="install-url">Project install URL</label><div class="install-row"><input id="install-url" readonly value="'+esc(install(pid))+'"><button class="button plain small" data-act="copy">Copy URL</button></div><p>Website origin: <b>'+esc(p.origin)+'</b>. '+(liveHost()?'Use the same origin when configuring the installer.':'This loopback workspace is for local development only.')+'</p><button class="button plain small" data-edit="'+esc(pid)+'">Edit project</button><details class="mcp-config"><summary>Codex MCP configuration</summary><p>Clone <a class="mcp-doc-link" target="_blank" rel="noopener noreferrer" href="https://github.com/kunalraha-ai/GrowthSent#readme">GrowthSent</a> and install its Python dependencies first. Replace the absolute paths below with your own, add the entry to your MCP configuration, then restart your coding agent.</p><label for="mcp-config-text">Project-specific configuration</label><textarea id="mcp-config-text" readonly rows="5">'+esc(mcpConfig())+'</textarea><button class="button plain small" data-act="copy-mcp">Copy configuration</button></details></div><div class="setup-card"><h2>2. Review your installation plan</h2><p>Ask your agent to inspect your app, recommend support spaces, and show the files it would change. Choose an overlay only or an overlay with a separate full page. Do not apply the plan until you approve its fingerprint below.</p><p id="setup-status" class="setup-check" role="status">'+esc(setupStatus())+'</p><button class="button plain small" data-act="check-setup">Recheck target</button> <a class="button plain small" target="_blank" rel="noopener noreferrer" href="'+esc(install(pid))+'/widget?spaces=general,apps,billing,privacy,bugs">Preview visitor form</a><p>The preview displays every space. Submitting it creates a real conversation here.</p></div>'+approvalForm()+'<a class="button plain small" href="'+dest(pid)+'">'+icon('inbox',16)+' Back to inbox</a></main>'}
 function listPane(){
  return '<section class="thread-list" aria-label="Conversations"><div class="list-head"><div class="list-title"><h1>'+label(space)+'</h1><button class="iconbtn refresh-btn" data-act="refresh" aria-label="Refresh inbox" title="Refresh inbox">'+icon('refresh',18)+'</button></div><p>'+esc(DATA[space].description)+'</p><p class="mobile-project">'+esc(project().name)+'</p><div class="list-tabs" aria-label="Conversation status">'+['open','closed'].map(s=>'<button data-status="'+s+'" aria-pressed="'+(s===status)+'" class="'+(s===status?'on':'')+'">'+(s==='open'?'Open':'Closed')+'</button>').join('')+'</div></div><div class="rows" aria-busy="'+listBusy+'">'+(listError?'<div class="empty" role="alert"><p>'+esc(listError)+'</p><button class="button plain small" data-act="refresh">Retry</button></div>':listBusy&&!rows.length?'<div class="empty"><p>Loading conversations…</p></div>':rows.length?rows.map(t=>'<button class="thread '+(t.id===selected?'active':'')+'" data-thread="'+esc(t.id)+'" aria-pressed="'+(t.id===selected)+'"><span class="avatar '+cls(t.space)+'">'+esc(initials(t.name))+'</span><span class="thread-main"><span class="sender"><b>'+esc(who(t.name))+'</b></span><strong>'+esc(t.subject)+'</strong></span><span class="thread-meta"><time>'+esc(when(t.updated_at))+'</time></span><span class="thread-badge">'+badge(t.space)+'</span></button>').join(''):'<div class="empty">'+icon('inbox',25)+'<p>'+esc(query?'No conversations match this search.':status==='closed'?'No closed conversations here.':DATA[space].empty)+'</p></div>')+'</div>'+((hasMore||offset>0)?'<nav class="pager" aria-label="Conversation pages">'+(offset?'<button class="button plain small" data-act="prev">Previous</button>':'')+(hasMore?'<button class="button plain small" data-act="next">Next</button>':'')+'</nav>':'')+'</section>'
 }
+function supportComposer(t,imported,visitor){
+ const mode=imported?'note':(composeModes.get(t.id)||'reply'),privateMode=mode==='note';
+ const choice=imported?'':'<div class="compose-tabs" role="group" aria-label="Message visibility">'+['reply','note'].map(k=>'<button type="button" data-compose="'+k+'" aria-pressed="'+(mode===k)+'">'+(k==='note'?'Private note':'Visitor reply')+'</button>').join('')+'</div>';
+ return '<form id="reply" data-mode="'+mode+'" class="reply '+(privateMode?'private-mode':'')+'">'+choice+'<label for="reply-text">'+(privateMode?'Internal note':'Reply to '+esc(visitor))+'</label><textarea id="reply-text" name="body" rows="2" required maxlength="8000" placeholder="'+(privateMode?'Write an internal note…':'Write a reply…')+'">'+esc(drafts.get(draftKey(pid,t.id,mode))||'')+'</textarea><p role="alert" class="form-err"></p><div><small>'+icon('privacy',14)+' '+(privateMode?'Only your support desk can see this.':'Visible to the visitor in this conversation.')+'</small><button type="submit" class="button primary small">'+(privateMode?'Add internal note':'Send reply')+'</button></div></form>'
+}
+function moveForm(t){return '<form id="move-ticket" class="move-ticket"><label>Space <select name="space">'+['general','apps','billing','privacy','bugs'].map(k=>opt(k,label(k),t.space===k)).join('')+'</select></label><button class="button plain small" type="submit">Move</button><small class="form-err" role="alert"></small></form>'}
 function reader(){
  const t=data; if(!t)return '<section class="reader reader-empty" aria-label="Reading pane">'+(reading?'<button class="button plain small mobile-back" data-act="back">Back to messages</button>':'')+'<span class="feature-icon">'+icon(detailBusy?'clock':'inbox',25)+'</span><h2>'+esc(detailBusy?'Opening conversation…':detailError?'Could not open conversation':'No conversation selected')+'</h2><p>'+esc(detailError||(!detailBusy?'Choose a conversation to read and reply.':''))+'</p>'+(detailError?'<button class="button plain small" data-act="retry-detail">Retry</button>':'')+'</section>';
  const closed=t.status==='closed',visitor=who(t.name),imported=t.source_kind==='email';
- return '<section class="reader" aria-label="Reading pane"><div class="reader-toolbar"><button class="iconbtn mobile-back" aria-label="Back to messages" data-act="back">'+icon('back')+'</button><span class="trail">'+esc(label(t.space))+' <span> / </span> Conversation</span><div class="icon-actions">'+(!imported?'<button class="button plain small" data-act="revoke">Revoke visitor link</button>':'')+'<button class="button plain small" data-act="toggle">'+icon(closed?'clock':'check',16)+' '+(closed?'Reopen':'Close')+'</button></div></div><div class="letter"><div class="letter-tags">'+badge(t.space)+'<span class="status '+(closed?'done':'')+'">'+(closed?'Closed':'Open')+'</span></div><h2>'+esc(t.subject)+'</h2><div class="author"><span class="avatar '+cls(t.space)+'">'+esc(initials(visitor))+'</span><span><b>'+esc(visitor)+'</b><small>'+esc(imported?'Imported email · sender unverified':t.source_path||'Website widget')+'</small></span><time>'+esc(when(t.created_at))+'</time></div>'+(imported?importNotice(t):'')+'<div class="conversation-messages" aria-label="Conversation messages">'+(t.messages||[]).map(m=>'<article class="reply-note '+(m.author==='owner'?'owner-msg':'visitor-msg')+'"><b>'+esc(m.kind==='internal_note'?'You · internal note':m.kind==='imported_email'?'Imported email · unverified':m.author==='owner'?'You':visitor)+'</b><p>'+esc(m.body)+'</p><small>'+esc(when(m.created_at))+'</small></article>').join('')+'</div></div>'+(closed?'<p class="closed-note">This conversation is closed. Reopen it to continue.</p>':'<form id="reply" class="reply"><label for="reply-text">'+(imported?'Internal note':'Reply to '+esc(visitor))+'</label><textarea id="reply-text" name="body" rows="2" required maxlength="8000" placeholder="'+(imported?'Write an internal note…':'Write a reply…')+'"></textarea><p role="alert" class="form-err"></p><div><small>'+icon('privacy',14)+' '+(imported?'Only the support desk can see this.':'Private conversation')+'</small><button class="button primary small">'+(imported?'Add internal note':'Send reply')+'</button></div></form>')+'</section>'
+ return '<section class="reader" aria-label="Reading pane"><div class="reader-toolbar"><button class="iconbtn mobile-back" aria-label="Back to messages" data-act="back">'+icon('back')+'</button><span class="trail">'+esc(label(t.space))+' <span> / </span> Conversation</span><div class="icon-actions">'+(!imported?'<button class="button plain small" data-act="revoke">Revoke visitor link</button>':'')+'<button class="button plain small" data-act="toggle">'+icon(closed?'clock':'check',16)+' '+(closed?'Reopen':'Close')+'</button></div></div><div class="letter"><div class="letter-tags">'+badge(t.space)+'<span class="status '+(closed?'done':'')+'">'+(closed?'Closed':'Open')+'</span></div><h2>'+esc(t.subject)+'</h2><div class="author"><span class="avatar '+cls(t.space)+'">'+esc(initials(visitor))+'</span><span><b>'+esc(visitor)+'</b><small>'+esc(imported?'Imported email · sender unverified':t.source_path||'Website widget')+'</small></span><time>'+esc(when(t.created_at))+'</time></div>'+(imported?importNotice(t):moveForm(t))+'<div class="conversation-messages" aria-label="Conversation messages">'+(t.messages||[]).map(m=>'<article class="reply-note '+(m.kind==='internal_note'?'private-msg':m.author==='owner'?'owner-msg':'visitor-msg')+'"><b>'+esc(m.kind==='internal_note'?'You · internal note':m.kind==='imported_email'?'Imported email · unverified':m.author==='owner'?'You':visitor)+'</b><p>'+esc(m.body)+'</p><small>'+esc(when(m.created_at))+'</small></article>').join('')+'</div></div>'+(closed?'<p class="closed-note">This conversation is closed. Reopen it to continue.</p>':supportComposer(t,imported,visitor))+'</section>'
 }
 paths.refresh='<path d="M3 10a9 9 0 1 1 .7 6M3 4v6h6"/>';
 function mailbox(){
@@ -142,7 +174,7 @@ async function navigate(){
   if(route[2]==='mail'){lastProject=pid;if(!mailEnabled){view='mail-unavailable';paint();return}view='mail';await enterMail(route[3]);return}
   space=keys.concat('setup').includes(route[2])?route[2]:'inbox';
   lastProject=pid;view='box';if(space!=='setup')listBusy=true;paint();
-  if(space!=='setup'){await loadList(); if(e===epoch&&route[3]&&route[3]!==selected){await openLinkedThread(route[3],e)}}
+  if(space==='setup'){await checkSetup()}else{await loadList(); if(e===epoch&&route[3]){if(route[3]===selected){reading=true;paintReader()}else{await openLinkedThread(route[3],e)}}}
  }catch(err){if(e!==epoch)return;if(err.status===401){if(clerkConfigured&&founderAuthMode==='clerk'){location.assign('/sign-in.html');return}user=null;projects=[];lastProject='';view='login'}else{projectError=err.message;view='unavailable'}paint()}
 }
 async function loadList(keep=false){
@@ -176,22 +208,29 @@ async function saveForm(f){
    if(b!==epoch)return;f.reset();if(location.hash.startsWith('#project/'))await navigate();else go('#projects')
   }else if(f.id==='project-form'){
    const target=f.dataset.id,name=String(fd.get('name')).trim(),origin=String(fd.get('origin')).trim();
-   if(!name)throw new Error('Enter a project name.');
+   if(!name)throw new Error('Enter a project name.');if(liveHost()&&!origin)throw new Error('Enter your website origin.');
    const payload={name};if(origin){let parsed;try{parsed=new URL(origin)}catch{throw new Error('Enter a full website origin, such as http://127.0.0.1:3000.')}
     if(!['http:','https:'].includes(parsed.protocol)||parsed.username||parsed.password||parsed.search||parsed.hash||parsed.pathname!=='/')throw new Error('Use the origin only, without a page path or credentials.');
     payload.origin=parsed.origin
    }
    const {project:newP}=await api(target?ws(target):'/projects',{method:target?'PATCH':'POST',body:payload});
    if(b!==epoch)return;f.closest('dialog')?.close();
-   if(target){projects=projects.map(pr=>pr.id===target?newP:pr);paint();notify('Project updated.')}
-   else{go(dest(newP.id));notify(mailEnabled?'Project created. Your mailbox is ready.':'Project created. Your support desk is ready.')}
+   if(target){projects=projects.map(pr=>pr.id===target?newP:pr);paint();notify('Project updated.');if(space==='setup'&&view==='box'){await checkSetup()}}
+   else{go(dest(newP.id));notify('Project created. Your support desk is ready.')}
+  }else if(f.id==='move-ticket'){
+   if(!data||data.id!==id||data.source_kind==='email')return;
+   const target=String(fd.get('space'));
+   if(target===data.space){notify('Already in '+label(target)+'.');return}
+   await api(ws(p)+'/threads/'+enc(id),{method:'PATCH',body:{space:target}});
+   if(!active(b,p)||selected!==id||n!==detailRun)return;
+   notify('Conversation moved to '+label(target)+'.');await loadList(true)
   }else if(f.id==='reply'){
    const body=String(fd.get('body')).trim();if(!body)throw new Error('Write a reply before sending.');
    if(!data||data.id!==id)return;
-   const imported=data.source_kind==='email', scope=[p,id,imported,body].join('\u0000');
+   const imported=data.source_kind==='email',privateMode=imported||f.dataset.mode==='note', scope=[p,id,privateMode,body].join('\u0000');
    if(supportWrite?.scope!==scope)supportWrite={scope,key:crypto.randomUUID()};
-   const d=await api(ws(p)+'/threads/'+enc(id)+(imported?'/notes':'/replies'),{method:'POST',headers:{'Idempotency-Key':supportWrite.key},body:{body}}); if(supportWrite?.scope===scope)supportWrite=null;
-   if(!active(b,p)||n!==detailRun||selected!==id)return;data=d;rows=[d,...rows.filter(t=>t.id!==id)];paintList();paintReader();notify(imported?'Internal note saved. No email was sent.':'Reply added to the visitor’s private conversation.')
+   const d=await api(ws(p)+'/threads/'+enc(id)+(imported?'/notes':privateMode?'/private-notes':'/replies'),{method:'POST',headers:{'Idempotency-Key':supportWrite.key},body:{body}}); if(supportWrite?.scope===scope)supportWrite=null;
+   if(!active(b,p)||n!==detailRun||selected!==id)return;drafts.delete(draftKey(p,id,privateMode?'note':'reply'));data=d;rows=[d,...rows.filter(t=>t.id!==id)];paintList();paintReader();notify(privateMode?'Internal note saved. No message was sent to the visitor.':'Reply added to the visitor’s private conversation.')
   }
  }catch(err){if(b!==epoch||!f.isConnected)return;if(f.id!=='login'&&fail(err))return;formError(f,err.message)}
  finally{if(f.isConnected){delete f.dataset.busy;lock(f,false)}}
@@ -208,13 +247,16 @@ async function signout(button){
  catch(err){if(err.status===401){logoutLocal();return}if(b===epoch)notify(err.message)}
  finally{if(button.isConnected)button.disabled=false}
 }
-document.addEventListener('submit',e=>{if(['login','project-form','reply'].includes(e.target.id)){e.preventDefault();saveForm(e.target)}});
+document.addEventListener('submit',e=>{if(['login','project-form','reply','move-ticket'].includes(e.target.id)){e.preventDefault();saveForm(e.target)}});
 document.addEventListener('change',e=>{if(e.target.id==='project-switch')go(dest(e.target.value,space))});
-document.addEventListener('input',e=>{if(e.target.id!=='search')return;query=e.target.value;offset=0;clearTimeout(searchTimer);++listRun;++detailRun;selected='';data=null;listBusy=true;listError=detailError='';rows=[];hasMore=false;reading=false;paintList();paintReader();searchTimer=setTimeout(()=>loadList(),170)});
+document.addEventListener('input',e=>{if(e.target.id==='reply-text'&&data){const mode=e.target.form.dataset.mode;drafts.set(draftKey(pid,data.id,mode),e.target.value);return}if(e.target.id!=='search')return;query=e.target.value;offset=0;clearTimeout(searchTimer);++listRun;++detailRun;selected='';data=null;listBusy=true;listError=detailError='';rows=[];hasMore=false;reading=false;paintList();paintReader();searchTimer=setTimeout(()=>loadList(),170)});
 document.addEventListener('click',async e=>{
  const link=e.target.closest('a[href^="#"]');
  if(drawer&&link&&link.hash===location.hash){root.querySelector('.close-nav')?.click();return}
  const el=e.target.closest('button');if(!el)return;
+ if(el.dataset.compose&&data&&data.source_kind!=='email'){
+  if(el.closest('form')?.dataset.busy)return;composeModes.set(data.id,el.dataset.compose==='note'?'note':'reply');paintReader();document.getElementById('reply-text')?.focus();return
+ }
  if(el.dataset.thread){await openThread(el.dataset.thread);if(matchMedia('(max-width:760px)').matches)root.querySelector('.mobile-back')?.focus();return}
  if(el.dataset.status){status=el.dataset.status;offset=0;await loadList();return}
  if(el.dataset.edit){edit(el,el.dataset.edit);return}
@@ -233,7 +275,8 @@ document.addEventListener('click',async e=>{
   case 'back':reading=false;root.querySelector('.desk')?.classList.remove('reading');root.querySelector('.thread.active')?.focus();break;
   case 'revoke':await revokeLink(el);break;
   case 'toggle':await toggle(el);break;
-  case 'copy':{const i=document.getElementById('install-url');if(!i)break;const b=epoch;try{await navigator.clipboard.writeText(i.value);if(b===epoch)notify('Project install URL copied.')}catch{if(b===epoch){i.focus();i.select();notify('URL selected. Use your device’s Copy command.')}}break}
+  case 'check-setup':el.disabled=true;try{await checkSetup()}finally{if(el.isConnected)el.disabled=false}break;
+  case 'copy-grant':case 'copy-mcp':case 'copy':{const cfg=el.dataset.act==='copy-mcp',grant=el.dataset.act==='copy-grant',i=document.getElementById(grant?'install-grant-value':cfg?'mcp-config-text':'install-url');if(!i)break;const b=epoch;try{await navigator.clipboard.writeText(i.value);if(b===epoch)notify(grant?'One-use grant copied. Keep it private.':cfg?'MCP configuration copied.':'Project install URL copied.')}catch{if(b===epoch){if(grant)i.type='text';i.focus();i.select();notify('Text selected. Use your device’s Copy command.')}}break}
  }
 });
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&drawer&&!document.querySelector('dialog[open]'))root.querySelector('.close-nav')?.click();if(e.key==='/'&&!['INPUT','TEXTAREA','SELECT'].includes(document.activeElement?.tagName)&&!document.querySelector('dialog[open]')){const s=document.getElementById('search');if(s){e.preventDefault();s.focus()}}});

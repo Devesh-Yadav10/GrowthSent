@@ -224,9 +224,30 @@ def internal_note(thread_id: str, payload: OwnerReply, request: Request, store=D
     return required_thread(thread)
 
 
+@router.post("/projects/{project_id}/threads/{thread_id}/private-notes", status_code=201)
+def widget_private_note(thread_id: str, payload: OwnerReply, request: Request, store=Depends(owner_store)):
+    try:
+        return required_thread(store.add_private_note(thread_id, payload.body, operation_key=op.operation_key(request)))
+    except SourceActionConflict as exc:
+        raise HTTPException(409, str(exc)) from None
+    except ValueError as exc:
+        if str(exc) != "closed":
+            raise
+        raise HTTPException(409, "Reopen the conversation before adding a note") from None
+
+
+class SpaceUpdate(Fields):
+    space: Space
+
+
 @router.patch("/projects/{project_id}/threads/{thread_id}")
-def change_status(thread_id: str, payload: StatusUpdate, store=Depends(owner_store)):
-    return required_thread(store.set_status(thread_id, payload.status))
+def update_thread(thread_id: str, payload: StatusUpdate | SpaceUpdate, store=Depends(owner_store)):
+    if isinstance(payload, StatusUpdate):
+        return required_thread(store.set_status(thread_id, payload.status))
+    try:
+        return required_thread(store.set_space(thread_id, payload.space))
+    except SourceActionConflict as exc:
+        raise HTTPException(409, str(exc)) from None
 
 @router.post("/projects/{project_id}/threads/{thread_id}/revoke-access")
 def revoke_guest_access(thread_id: str, payload: Fields, store=Depends(owner_store)):

@@ -1,6 +1,9 @@
 """Durable, mailbox-local operation receipts and time-limited guest credentials."""
+from datetime import datetime, timedelta
+
 import hashlib
 import json
+import math
 import re
 import time
 
@@ -25,6 +28,24 @@ CREATE TABLE IF NOT EXISTS guest_handoffs (
  issuer TEXT NOT NULL, audience TEXT NOT NULL, expires_at INTEGER NOT NULL
 );
 """
+
+# Pilot admission bounds apply across visitor origins, credentials, workers and restarts.
+# The opening message counts; founder replies, notes and imported mail do not.
+DAILY_VISITOR_THREADS = 200
+VISITOR_MESSAGES_PER_THREAD = 100
+
+def intake_window(stamp):
+    """Existing UTC ISO-8601 timestamps sort lexically within these date bounds."""
+    moment = datetime.fromisoformat(stamp)
+    tomorrow = (moment + timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
+    return moment.date().isoformat(), tomorrow.date().isoformat(), max(1, math.ceil((tomorrow - moment).total_seconds()))
+
+def intake_quota_exceeded(retry_after):
+    return HTTPException(429, "This project has reached its daily support request limit. Try again after midnight UTC.",
+                         headers={"Retry-After": str(retry_after)})
+
+def reply_quota_exceeded():
+    return HTTPException(429, "This conversation has reached its visitor message limit. You can still read replies.")
 
 def now():
     return int(time.time())

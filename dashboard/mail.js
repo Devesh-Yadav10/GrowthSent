@@ -151,8 +151,14 @@ async function fetchMailList(keep){const c=mail,n=++c.listed; c.opened++;c.threa
  try{const d=c.labelId&&!queue?await api(mailPath('/tools/labels/'+enc(c.labelId)+'/messages?limit='+enc(String(pageSize+1))+'&offset='+enc(String(c.offset)))):await api(mailPath((queue?'/outbox?':Object.values(c.advanced||{}).some(Boolean)?'/search?':'/messages?')+args));if(!liveMail(c)||n!==c.listed)return;const arr=queue?d.deliveries:d.messages;c.more=arr.length>pageSize;c.rows=arr.slice(0,pageSize);c.selected=new Set([...c.selected].filter(id=>c.rows.some(r=>r.id===id)));c.busy=false;paint();if(keep&&c.rows.some(r=>r.id===keep))await openMailItem(keep,reading);else if(reading){reading=false;paint()}}catch(e){if(n===c.listed)mailFail(c,e)}}
 async function openMailItem(id,drill=true){const c=mail,n=++c.opened,queue=c.folder==='outbox';try{const r=await api(mailPath((queue?'/outbox/':'/messages/')+enc(id)));if(!liveMail(c)||n!==c.opened)return;c.threadRun++;if(c.thread?.id!==r.message?.thread_id)c.thread=null;c.detail=queue?r.delivery:r.message;reading=drill;paint()}catch(e){if(n===c.opened)mailFail(c,e)}}
 function importNotice(t){const s=t.email_source||{};return '<p class="mail-notice">Internal copy of received email. The sender is unverified. Attachments remain in Mail. '+(s.body_truncated===true?'Text shortened to '+esc(s.copied_text_chars)+' of '+esc(s.original_text_chars)+' characters. ':s.body_truncated===null?'Original text length unavailable. ':'')+'Notes are never sent to the sender.</p>'}
-async function openLinkedThread(id,e){try{const d=await api(ws(pid)+'/threads/'+enc(id));if(view!=='box'||epoch!==e)return;selected=d.id;data=d;reading=true;paintList();paintReader()}catch(err){if(epoch===e&&!fail(err))notify(err.message)}}
-function approvalForm(){return '<section class="setup-card"><h2>Approve an installer plan</h2><p>Review the coding agent’s dry run, then enter its exact fingerprint and installation mode. A grant can be used once and expires after 10 minutes.</p><form id="install-grant" class="mail-form"><label>Plan fingerprint<input name="fingerprint" required pattern="[0-9a-f]{64}" minlength="64" maxlength="64" autocomplete="off"></label><label>Widget mode<select name="mode">'+opt('overlay','Overlay only')+opt('overlay_and_page','Overlay + full page')+'</select></label><button class="button primary small">Approve this plan</button><p class="form-err" role="alert"></p><div class="grant-result" aria-live="polite"></div></form></section>'}
+async function openLinkedThread(id,e){
+ const projectId=pid,n=++detailRun;
+ try{const d=await api(ws(projectId)+'/threads/'+enc(id));if(!active(e,projectId)||n!==detailRun)return;selected=d.id;data=d;reading=true;detailBusy=false;detailError='';paintList();paintReader()}
+ catch(err){if(active(e,projectId)&&n===detailRun&&!fail(err))notify(err.message)}
+}
+function approvalForm(){
+ return '<section class="setup-card"><h2>3. Approve an installer plan</h2><p>Match the fingerprint and mode to the plan you reviewed. Approval expires in 10 minutes and can be used once.</p><form id="install-grant" class="mail-form"><label>Plan fingerprint<input name="fingerprint" required pattern="[0-9a-f]{64}" minlength="64" maxlength="64" autocomplete="off" spellcheck="false"></label><label>Widget mode<select name="mode">'+opt('overlay','Overlay only')+'<option value="overlay_and_page" '+(hasFullPage(setupState)?'':'disabled')+'>Overlay + full page</option></select></label><button type="submit" class="button primary small" '+(!setupState||setupState.error?'disabled':'')+'>Approve this plan</button><p class="form-err" role="alert"></p><div class="grant-result" aria-live="polite"></div></form></section>'
+}
 async function revokeLink(el){const c=epoch,id=selected;if(!data||data.source_kind==='email'||!confirm('Revoke visitor access to this conversation? Previously shared private links will stop working.'))return;el.disabled=true;try{await api(ws(pid)+'/threads/'+enc(id)+'/revoke-access',{method:'POST',body:{}});if(c===epoch&&id===selected)notify('Visitor access revoked.')}catch(e){if(c===epoch&&!fail(e))notify(e.message)}finally{if(el.isConnected)el.disabled=false}}
 function composeSeed(kind,m,c){
  const editing=kind==='edit',replying=kind==='reply'||kind==='reply-all',forward=kind==='forward';
@@ -212,7 +218,20 @@ async function composePayload(f,fd,c){const source=f._original,editing=f.dataset
 }
 async function saveMailForm(f,submitter){const c=mail,b=epoch,id=c?.detail?.id,fd=new FormData(f);if(f.dataset.busy)return;f.dataset.busy='1';formError(f,'');const buttons=[...f.querySelectorAll('button[type="submit"],button:not([type])')];buttons.forEach(x=>x.disabled=true);
  try{
-  if(f.id==='install-grant'){const r=await api(ws(pid)+'/install-approvals',{method:'POST',body:{fingerprint:String(fd.get('fingerprint')).trim(),mode:fd.get('mode')}});if(b!==epoch||!f.isConnected)return;f.querySelector('.grant-result').innerHTML='<p>Shown once. Put this grant in a private file outside the checkout, restrict its permissions, and set <code>GROWTHSENT_INSTALL_GRANT_FILE</code> to that path in the MCP process environment. Never paste it into the prompt or source code.</p><label>One-use grant<input readonly autocomplete="off" value="'+esc(r.grant)+'"></label>';return}
+  if(f.id==='install-grant'){
+   const mode=fd.get('mode'),fingerprint=String(fd.get('fingerprint')).trim();
+   if(!setupState||setupState.error)throw new Error('Verify the installation target before approving.');
+   if(!/^[0-9a-f]{64}$/.test(fingerprint))throw new Error('Use the exact 64-character plan fingerprint.');
+   if(mode==='overlay_and_page'&&!hasFullPage(setupState))throw new Error('No verified full-page target is configured for this project.');
+   const result=f.querySelector('.grant-result');result.innerHTML='';
+   const r=await api(ws(pid)+'/install-approvals',{method:'POST',body:{fingerprint,mode}});if(b!==epoch||!f.isConnected)return;
+   if(f.elements?.namedItem && (f.elements.namedItem('mode').value!==mode||f.elements.namedItem('fingerprint').value.trim()!==fingerprint)){throw Error('The plan changed during approval. Review and approve the current plan.')}
+   result.innerHTML='<p>Approval ready for '+(mode==='overlay'?'overlay only':'overlay + full page')+'. Copy the one-use grant into the installer’s private grant file outside the repository. Restrict the file to its owner and set <code>GROWTHSENT_INSTALL_GRANT_FILE</code> to that path. Never paste the grant into a prompt or commit it.</p><label>One-use grant<input id="install-grant-value" type="password" readonly autocomplete="off" value="'+esc(r.grant)+'"></label><button type="button" class="button plain small" data-act="copy-grant">Copy grant</button>';
+   // Never keep a reusable grant visible after editing the chosen plan or after expiry.
+   const stamp={};f._issuedGrant=stamp;
+   setTimeout(()=>{if(f.isConnected && f._issuedGrant===stamp){result.textContent='This approval expired. Review a fresh plan before approving again.'}},Math.min(600,Math.max(1,Number(r.expires_in)||600))*1000);
+   return
+  }
   if(!liveMail(c))return;
   if(f.id.startsWith('mail-aws-check-')){const domain=f.dataset.domain,res=await api(mailPath('/domains/'+enc(domain)+'/aws-readiness'),{method:'POST',body:{}});if(!liveMail(c))return;c.awsChecks||={};c.awsChecks[domain]=res.aws;paint();return}
   if(f.id.startsWith('mail-domain-check-')){const domain=f.dataset.domain,v=String(fd.get('dkim_selector')||'').trim(),res=await api(mailPath('/domains/'+enc(domain)+'/check'),{method:'POST',body:v?{dkim_selector:v}:{}});if(!liveMail(c))return;c.dnsChecks||={};c.dnsChecks[domain]=res;await refreshMail();return}
@@ -260,6 +279,12 @@ async function mailAction(el){const c=mail;if(!liveMail(c)||el.disabled)return;c
  if(changes[act]){await api(mailPath('/messages/'+enc(id)),{method:'PATCH',body:changes[act]});if(liveMail(c))await fetchMailList(id)}
  }catch(e){if(liveMail(c)&&!fail(e))notify(e.message)}finally{if(el.isConnected)el.disabled=false}
 }
+function clearVisibleGrant(e){
+ const f=e.target.form;
+ if(f?.id==='install-grant'&&(e.target.name==='fingerprint'||e.target.name==='mode')){f._issuedGrant=null;const result=f.querySelector('.grant-result');if(result)result.textContent=''}
+}
+document.addEventListener('input',clearVisibleGrant);
+document.addEventListener('change',clearVisibleGrant);
 document.addEventListener('submit',e=>{if(e.target.id.startsWith('mail-')||e.target.id==='install-grant'){e.preventDefault();saveMailForm(e.target,e.submitter)}});
 document.addEventListener('change',e=>{
  if(view!=='mail')return;const t=e.target,c=mail;

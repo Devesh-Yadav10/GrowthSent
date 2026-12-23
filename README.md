@@ -180,7 +180,7 @@ Enter your local founder password. The script creates synthetic mailboxes, sends
 
 ### 4. Connect a coding agent via MCP (optional)
 
-Add a local MCP server to your coding agent, replacing the absolute paths and project identifier with those from your signed-in owner's Widget setup.
+For hosted GrowthSent, follow the [MCP installation, verification and rollback guide](MCP_INSTALLER.md). The coding agent runs a **local stdio server** on the machine containing the app. Here is the corresponding **loopback** development configuration:
 
 ```toml
 [mcp_servers.growthsent]

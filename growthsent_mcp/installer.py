@@ -154,6 +154,57 @@ def _tag(result, url, mode):
             + '} src={' + json.dumps(url) + '} />')
 
 
+def _owned(source, url, framework, opening, closing):
+    """Recognize only canonical generated markup, including an older route catalogue."""
+    if len(list(_MARK.finditer(source)))!=1 or source.count(url)!=1:
+        return None
+    start=source.rfind("<script ",opening,closing)
+    if start<opening:return None
+    tag=source[start:closing].rstrip()
+    if len(tag)>440*1024:return None
+    try:
+        if framework=="static":
+            prefix='<script defer referrerpolicy="no-referrer" data-growthsent="1" data-config="'
+            tail='" src="'+html.escape(url,quote=True)+'"></script>'
+            if not tag.startswith(prefix) or not tag.endswith(tail):return None
+            cfg=json.loads(html.unescape(tag[len(prefix):-len(tail)]))
+        else:
+            prefix='<script defer referrerPolicy="no-referrer" data-growthsent="1" data-config={'
+            tail='} src={'+json.dumps(url)+'} />'
+            if not tag.startswith(prefix) or not tag.endswith(tail):return None
+            cfg=json.loads(json.loads(tag[len(prefix):-len(tail)]))
+        if not isinstance(cfg,dict) or not {"spaces","rules"}<=cfg.keys()<= {"spaces","rules","mode"}:return None
+        mode=cfg.get("mode","overlay")
+        if mode not in {"overlay","overlay_and_page"}:return None
+        if not isinstance(cfg["spaces"],list) or not isinstance(cfg["rules"],list):return None
+        if any(x not in ("general","bugs","billing","privacy","apps") for x in cfg["spaces"]):return None
+        if len(cfg["rules"])>258 or any(not isinstance(r,dict) or set(r)!={"prefix","space"} or
+                r["space"] not in cfg["spaces"] or not isinstance(r["prefix"],str) or
+                not re.fullmatch(r"/(?:[A-Za-z0-9_-]+(?:/[A-Za-z0-9_-]+)*)?",r["prefix"]) for r in cfg["rules"]):return None
+        generated=_tag({"framework":framework,**cfg},url,mode)
+        if tag==generated:return start,tag
+    except (TypeError,ValueError,UnicodeError,RecursionError):
+        pass
+    return None
+
+
+def _removed(source,url,framework):
+    opening,closing=_bounds(source,framework)
+    if not _MARK.search(source) and url not in source:return source
+    owned=_owned(source,url,framework,opening,closing)
+    if not owned:raise ValueError("Cannot safely remove a modified or ambiguous embed; no edits made.")
+    start,tag=owned;end=start+len(tag)
+    newline="\r\n" if source.startswith("\r\n",end) else "\n"
+    line=source.rfind("\n",0,start)+1
+    prefix=source[line:start]
+    if source.startswith(newline,end) and not prefix.strip():
+        if prefix: return source[:line]+source[end+len(newline):]
+        if line>=len(newline) and source[line-len(newline):line]==newline:
+            return source[:line-len(newline)]+source[end+len(newline):]
+    # An operator may have formatted surrounding whitespace. Only remove exact tag.
+    return source[:start]+source[end:]
+
+
 def _patched(source, tag, previous_tag, url, framework):
     opening, closing = _bounds(source, framework)
     marks = list(_MARK.finditer(source))
@@ -164,6 +215,10 @@ def _patched(source, tag, previous_tag, url, framework):
         if (len(marks) == 1 and source.count(previous_tag) == 1 and source.count(url) == 1 and
                 source[opening:closing].rstrip().endswith(previous_tag)):
             return source.replace(previous_tag, tag, 1)
+        owned=_owned(source,url,framework,opening,closing)
+        if owned:
+            start,old_tag=owned
+            return source[:start]+tag+source[start+len(old_tag):]
         raise ValueError("Existing GrowthSent embed differs or is ambiguous. Review it manually; no edits made.")
     newline = "\r\n" if "\r\n" in source else "\n"
     line = source.rfind("\n", 0, closing) + 1
@@ -174,7 +229,7 @@ def _patched(source, tag, previous_tag, url, framework):
     return source[:closing] + newline + tag + newline + source[closing:]
 
 
-def _prepare(root, service_url, mode, support_origin):
+def _prepare(root, service_url, mode, support_origin, *, remove=False):
     if mode not in {"overlay", "overlay_and_page"} or (mode == "overlay_and_page") != bool(support_origin):
         raise ValueError("Choose overlay, or overlay_and_page with a registered support origin.")
     _check_platform()
@@ -190,10 +245,10 @@ def _prepare(root, service_url, mode, support_origin):
     with _directory(path.parent) as parent:
         before, st = _read(parent, path.name)
     other = "overlay" if mode == "overlay_and_page" else "overlay_and_page"
-    after = _patched(before, _tag(result, url, mode), _tag(result, url, other), url, result["framework"])
+    after = _removed(before,url,result["framework"]) if remove else _patched(before, _tag(result, url, mode), _tag(result, url, other), url, result["framework"])
     if len(after.encode()) > _LIMIT:
         raise ValueError("Patched file would exceed the edit limit.")
-    binding = json.dumps([str(root), result, url, before, mode, support_origin], ensure_ascii=True,
+    binding = json.dumps([str(root), result, url, before, "remove" if remove else mode, support_origin], ensure_ascii=True,
                          separators=(",", ":"), sort_keys=True).encode()
     lines = difflib.unified_diff(before.splitlines(True), after.splitlines(True),
                                  f"a/{target}", f"b/{target}", n=1)
@@ -201,6 +256,12 @@ def _prepare(root, service_url, mode, support_origin):
                    for line in lines)
     plan = {**result, "fingerprint": hashlib.sha256(binding).hexdigest(), "diff": diff,
             "changed": before != after, "mode": mode, "support_origin": support_origin}
+    if remove: plan["operation"]="remove"
+    else: plan["requirements"]={"host_csp":{"script-src":urlsplit(url).scheme+"://"+urlsplit(url).netloc,
+                                           "frame-src":urlsplit(url).scheme+"://"+urlsplit(url).netloc,
+                                           "style-src":urlsplit(url).scheme+"://"+urlsplit(url).netloc},
+                                "coverage":"Shared App Router root layout" if result["framework"]=="next-app" else "Selected index document and client-side routes only",
+                                "deploy":"Rebuild/deploy the founder site after review. The MCP never changes DNS, CSP, or deployment."}
     return plan, path, before, after, st
 
 
@@ -209,9 +270,9 @@ def plan_install(root: Path, service_url: str, mode="overlay", support_origin=No
     return _prepare(root, service_url, mode, support_origin)[0]
 
 
-def apply_install(root: Path, service_url: str, expected_fingerprint: str, mode="overlay", support_origin=None) -> dict:
+def _apply(root: Path, service_url: str, expected_fingerprint: str, mode="overlay", support_origin=None, *, remove=False) -> dict:
     """Re-scan, verify the reviewed plan, then replace only that file on the same filesystem."""
-    plan, path, before, after, old_st = _prepare(root, service_url, mode, support_origin)
+    plan, path, before, after, old_st = _prepare(root, service_url, mode, support_origin,remove=remove)
     if not isinstance(expected_fingerprint, str) or expected_fingerprint != plan["fingerprint"]:
         raise ValueError("Stale or missing fingerprint. Preview the current plan before applying.")
     if not plan["changed"]:
@@ -235,3 +296,15 @@ def apply_install(root: Path, service_url: str, expected_fingerprint: str, mode=
             except FileNotFoundError:
                 pass
     return {**plan, "applied": True}
+
+
+def apply_install(root:Path, service_url:str,expected_fingerprint:str,mode="overlay",support_origin=None)->dict:
+    return _apply(root,service_url,expected_fingerprint,mode,support_origin)
+
+
+def plan_remove(root:Path,service_url:str)->dict:
+    return _prepare(root,service_url,"overlay",None,remove=True)[0]
+
+
+def apply_remove(root:Path,service_url:str,expected_fingerprint:str)->dict:
+    return _apply(root,service_url,expected_fingerprint,remove=True)

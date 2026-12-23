@@ -90,6 +90,7 @@ def create_service(*, db_path: str | Path, owner_token: str, allowed_origin: str
     if not os.fspath(db_path).strip():
         raise ValueError("Set GROWTHSENT_DB to this project's private database path.")
     js = (_ASSETS / "embed.js").read_bytes()
+    css = (_ASSETS / "launcher.css").read_bytes()
     html = (_ASSETS / "widget.html").read_text(encoding="utf-8")
     policy = _widget_policy(html, origin)
     # The original factory validates the owner token, then creates the database
@@ -101,6 +102,9 @@ def create_service(*, db_path: str | Path, owner_token: str, allowed_origin: str
             **_HEADERS, "Cross-Origin-Resource-Policy": "cross-origin",
         })
 
+    async def launcher_css(_request: Request) -> Response:
+        return Response(css, media_type="text/css", headers={**_HEADERS, "Cross-Origin-Resource-Policy":"cross-origin"})
+
     async def widget(_request: Request) -> Response:
         return Response(html, media_type="text/html", headers={
             **_HEADERS, "Content-Security-Policy": policy,
@@ -108,6 +112,7 @@ def create_service(*, db_path: str | Path, owner_token: str, allowed_origin: str
 
     return Starlette(routes=[
         Route("/embed.js", endpoint=embed_js, methods=["GET"]),
+        Route("/launcher.css", endpoint=launcher_css, methods=["GET"]),
         Route("/widget", endpoint=widget, methods=["GET"]),
         Mount("/", app=desk),
     ])

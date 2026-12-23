@@ -47,3 +47,26 @@ test('full-page redemption scrubs handoff before first request',async()=>{
  }});
  assert.equal(x.location.hash,'');await wait(()=>calls.length===2);assert.equal(JSON.parse(seen).code,CODE);assert.equal(dest,'Bearer '+KEY);
 });
+test('revoked return link clears stale credentials and permits a new conversation', async()=>{
+ const x=harness({hash:'#id='+ID+'&key='+KEY,fetch:()=>({ok:false,status:404})});
+ await wait(()=>x.el('unavailable').hidden===false && x.el('error').textContent?.includes('no longer available'));
+ assert.equal(x.el('conversation').hidden,true);assert.equal(x.el('resume').value,'');
+ x.el('restart').click();assert.equal(x.el('compose').hidden,false);assert.equal(x.el('unavailable').hidden,true);
+});
+test('an expired one-use handoff has a recovery action rather than an empty page',async()=>{
+ const x=harness({hash:'#id='+ID+'&handoff='+CODE,fetch:()=>({ok:false,status:404})});
+ await wait(()=>x.el('error').textContent?.includes('one-time link'));
+ assert.equal(x.el('unavailable').hidden,false);x.el('restart').click();assert.equal(x.el('compose').hidden,false);
+});
+test('ambiguous sends require an explicit discard before changing a message',async()=>{
+ let attempts=0;
+ const x=harness({fetch:()=>{if(++attempts===1)throw Error('offline');return ok({thread,access_token:KEY})}});
+ for(const k of ['name','subject','body']) x.el(k).value='first';
+ const submit=()=>x.el('createForm').events.submit({preventDefault(){}});
+ submit();await wait(()=>x.el('error').textContent==='offline');
+ x.el('body').value='different'; submit();await wait(()=>x.el('error').textContent?.includes('unconfirmed'));
+ assert.equal(attempts,1);assert.equal(x.el('uncertain').hidden,false);
+ x.el('abandon').click();submit();await wait(()=>x.el('notice').textContent?.startsWith('Message sent'));
+ assert.equal(attempts,2);assert.equal(x.el('uncertain').hidden,true);
+ assert.notEqual(x.calls[0][1].headers['Idempotency-Key'],x.calls[1][1].headers['Idempotency-Key']);
+});

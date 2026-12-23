@@ -19,6 +19,12 @@ _MAIL_LINK = "EXISTS(SELECT 1 FROM mail_ticket_links AS l WHERE l.thread_id=thre
 _FIELDS = ("id, space, subject, name, source_path, status, created_at, updated_at, "
            f"CASE WHEN {_MAIL_LINK} THEN 'email' ELSE 'widget' END AS source_kind")
 _MAIL_COPY_LIMIT = 8000
+_SUPPORT_SPACES = frozenset(("apps", "billing", "privacy", "bugs", "general"))
+# Additive, optional extension on first note. Old DBs and old readers continue
+# to work; a rollback cannot accidentally display a note as a public reply.
+_PRIVATE_NOTE_DDL = """CREATE TABLE IF NOT EXISTS support_private_notes (
+    id TEXT PRIMARY KEY NOT NULL, thread_id TEXT NOT NULL REFERENCES threads(id) ON DELETE CASCADE,
+    body TEXT NOT NULL, created_at TEXT NOT NULL)"""
 
 
 class SourceActionConflict(ValueError):
@@ -141,7 +147,7 @@ class Store:
         return db.execute(query, args).fetchone()
 
     @staticmethod
-    def _detail(db, row):
+    def _detail(db, row, *, owner=False):
         if row is None:
             return None
         thread = dict(row)
@@ -152,6 +158,13 @@ class Store:
         is_email = thread["source_kind"] == "email"
         for msg in thread["messages"]:
             msg["kind"] = ("internal_note" if msg["author"] == "owner" else "imported_email") if is_email else "reply"
+        if owner and not is_email and db.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='support_private_notes'"
+        ).fetchone():
+            notes = db.execute("SELECT id, body, created_at FROM support_private_notes "
+                               "WHERE thread_id=? ORDER BY created_at, rowid", (row["id"],))
+            thread["messages"].extend({**dict(n), "author":"owner", "kind":"internal_note"} for n in notes)
+            thread["messages"].sort(key=lambda message: message["created_at"])
         if is_email:
             link = db.execute(
                 "SELECT l.mail_message_id,c.original_text_chars,c.copied_text_chars "
@@ -181,6 +194,13 @@ class Store:
             if previous:
                 return self._detail(db, self._thread(db, previous, token_hash, audience))
             stamp = _now()
+            today, tomorrow, retry = op.intake_window(stamp)
+            # Per-project DB; BEGIN IMMEDIATE serializes admission and insertion.
+            # updated_at narrows the scan through the existing inbox_recent index.
+            if db.execute(f"SELECT 1 FROM threads WHERE updated_at>=? AND created_at>=? AND created_at<? "
+                          f"AND NOT {_MAIL_LINK} LIMIT 1 OFFSET ?",
+                          (today,today,tomorrow,op.DAILY_VISITOR_THREADS - 1)).fetchone():
+                raise op.intake_quota_exceeded(retry)
             db.execute("INSERT INTO threads(id,space,subject,name,source_path,status,"
                        "token_hash,created_at,updated_at) VALUES (?,?,?,?,?,'open',?,?,?)",
                        (thread_id, space, subject, name, source_path, token_hash, stamp, stamp))
@@ -240,7 +260,7 @@ class Store:
 
     def get_thread(self, thread_id, token_hash=None, *, audience=""):
         with self._transaction() as db:
-            return self._detail(db, self._thread(db, thread_id, token_hash, audience))
+            return self._detail(db, self._thread(db, thread_id, token_hash, audience), owner=token_hash is None)
 
     def add_message(self, thread_id, author, body, token_hash=None, *, internal_note=False, operation_key=None, audience=""):
         with self._transaction(write=True) as db:
@@ -251,16 +271,53 @@ class Store:
                 raise SourceActionConflict("Imported email accepts internal notes only; widget conversations accept replies only")
             scope = f"{'note' if internal_note else 'reply'}:{author}:{thread_id}:{token_hash or 'owner'}"
             if op.receipt(db, scope, operation_key, body):
-                return self._detail(db, row)
+                return self._detail(db, row, owner=token_hash is None)
             if row["status"] == "closed":
                 raise ValueError("closed")
             if author not in ("visitor", "owner") or (token_hash is not None and author != "visitor"):
                 raise ValueError("invalid author")
+            if author == "visitor" and db.execute(
+                    "SELECT 1 FROM messages WHERE thread_id=? AND author='visitor' LIMIT 1 OFFSET ?",
+                    (thread_id,op.VISITOR_MESSAGES_PER_THREAD - 1)).fetchone():
+                raise op.reply_quota_exceeded()
             stamp = _now()
             op.remember(db, scope, operation_key, body, thread_id)
             self._insert_message(db, thread_id, author, body, stamp)
             db.execute("UPDATE threads SET updated_at=? WHERE id=?", (stamp, thread_id))
-            return self._detail(db, self._thread(db, thread_id, token_hash, audience))
+            return self._detail(db, self._thread(db, thread_id, token_hash, audience), owner=token_hash is None)
+
+    def add_private_note(self, thread_id, body, *, operation_key=None):
+        """A founder-only annotation, never an entry in the visitor transcript."""
+        with self._transaction(write=True) as db:
+            row = self._thread(db, thread_id, None)
+            if row is None:
+                return None
+            if row["source_kind"] != "widget":
+                raise SourceActionConflict("Use the imported email note action for this conversation")
+            scope = f"private-note:{thread_id}"
+            if not op.receipt(db, scope, operation_key, body):
+                if row["status"] == "closed":
+                    raise ValueError("closed")
+                db.execute(_PRIVATE_NOTE_DDL)
+                db.execute("CREATE INDEX IF NOT EXISTS support_private_note_order "
+                           "ON support_private_notes(thread_id,created_at)")
+                db.execute("INSERT INTO support_private_notes(id,thread_id,body,created_at) VALUES(?,?,?,?)",
+                           (uuid4().hex,thread_id,body,_now()))
+                op.remember(db, scope, operation_key, body, thread_id)
+            return self._detail(db, row, owner=True)
+
+    def set_space(self, thread_id, space):
+        if space not in _SUPPORT_SPACES:
+            raise ValueError("invalid space")
+        with self._transaction(write=True) as db:
+            row = self._thread(db, thread_id, None)
+            if row is None:
+                return None
+            if row["source_kind"] != "widget":
+                raise SourceActionConflict("Imported email keeps its original filing space")
+            db.execute("UPDATE threads SET space=?,updated_at=? WHERE id=? AND space<>?",
+                       (space,_now(),thread_id,space))
+            return self._detail(db, self._thread(db, thread_id, None), owner=True)
 
     def set_status(self, thread_id, status):
         if status not in ("open", "closed"):
@@ -268,5 +325,5 @@ class Store:
         with self._transaction(write=True) as db:
             db.execute("UPDATE threads SET status=?,updated_at=? WHERE id=? AND status<>?",
                        (status, _now(), thread_id, status))
-            return self._detail(db, self._thread(db, thread_id, None))
+            return self._detail(db, self._thread(db, thread_id, None), owner=True)
 

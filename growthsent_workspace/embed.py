@@ -37,16 +37,32 @@ class HandoffTarget(BaseModel):
 class ProjectEmbed:
     """Serve five explicit visitor operations. Re-read the frame origin after edits."""
 
-    def __init__(self, catalog, full_page=False, fixed_binding=None):
+    def __init__(self, catalog, full_page=False, fixed_binding=None, hosted=False):
+        self.hosted = hosted
         self.fixed_binding = fixed_binding
         self.catalog = catalog
         self.full_page = full_page
         self.js = (_ASSETS / "embed.js").read_bytes()
+        self.css = (_ASSETS / "launcher.css").read_bytes()
         self.html = (_ASSETS / "widget.html").read_text(encoding="utf-8")
         # Process-wide budgets persist even if an old mailbox app leaves the cache.
         self.create_limit = RateLimiter(limit=12, window=60)
         self.read_limit = RateLimiter(limit=90, window=60)
         self._project_app = lru_cache(maxsize=64)(self._make_app)
+        self._hosted_page = lru_cache(maxsize=32)(self._new_hosted)
+
+    def _binding(self, project_id):
+        if self.hosted:
+            return self.catalog.hosted_binding(project_id)
+        custom = self.catalog.support_binding(project_id)
+        if custom or self.full_page:
+            return custom
+        return self.catalog.hosted_binding(project_id)
+
+    def _new_hosted(self, project_id, binding):
+        child = ProjectEmbed(self.catalog, full_page=True, fixed_binding=binding, hosted=True)
+        child.create_limit, child.read_limit = self.create_limit, self.read_limit
+        return child
 
     def _make_app(self, project_id):
         # Never mutate a shared app's state.store during requests. Each immutable
@@ -63,7 +79,7 @@ class ProjectEmbed:
             @app.post("/api/requests/{thread_id}/redeem")
             def redeem(thread_id: str, payload: HandoffCode, request: Request):
                 _limited(request, app.state.public_limit)
-                binding = self.catalog.support_binding(project_id)
+                binding = self._binding(project_id)
                 if self.fixed_binding and binding == self.fixed_binding:
                     raw = op.redeem(app.state.store, thread_id, payload.code, audience(binding))
                     if raw: return {"access_token":raw}
@@ -72,7 +88,7 @@ class ProjectEmbed:
             @app.post("/api/requests/{thread_id}/handoff")
             def handoff(thread_id: str, payload: HandoffTarget, request: Request):
                 _limited(request, app.state.public_limit)
-                binding = self.catalog.support_binding(project_id)
+                binding = self._binding(project_id)
                 # Reject stale widget pages after the destination changes.
                 if binding and binding[0]==payload.origin:
                     raw = op.mint(app.state.store, thread_id, _visitor_digest(request), audience(binding))
@@ -110,7 +126,18 @@ class ProjectEmbed:
             return await miss(scope, receive, send)
         project_id, path = match.groups()
         project_id = project_id.replace("-", "")  # canonical catalog ID, never a file path
-        asset = path in ("/embed.js", "/widget", "/install-options")
+        if not self.full_page and (path == "/full/" or path.startswith("/full/api/requests")):
+            # Uses the same already-routed /p prefix; the target is server-generated,
+            # opt-in per project and keyed to the binding epoch, never request Host.
+            binding = await run_in_threadpool(self.catalog.hosted_binding, project_id)
+            if not binding:
+                return await miss(scope, receive, send)
+            delegate = await run_in_threadpool(self._hosted_page, project_id, binding)
+            suffix = "/widget" if path == "/full/" else path[len("/full"):]
+            mapped = "/" + project_id + suffix
+            child = {**scope, "path":mapped, "raw_path":mapped.encode("ascii"), "root_path":"", "app_root_path":""}
+            return await delegate(child, receive, send)
+        asset = path in ("/embed.js", "/launcher.css", "/widget", "/install-options")
         api = _REQUEST.fullmatch(path)
         if not asset and not api:
             return await miss(scope, receive, send)
@@ -130,18 +157,26 @@ class ProjectEmbed:
         if asset:
             if path == "/install-options":
                 page = await run_in_threadpool(self.catalog.support_page, project_id)
-                return await JSONResponse({"project": project_id, "app_origin": project["origin"],
-                                           "support_origin": page}, headers=_DENY_HEADERS)(scope, receive, send)
-            if path == "/embed.js":
-                response = Response(self.js, media_type="text/javascript", headers={
+                data = {"project":project_id, "app_origin":project["origin"], "support_origin":page}
+                if not page:
+                    hosted_url = self.catalog.hosted_page_url(project_id)
+                    if hosted_url:
+                        data["support_page_url"] = hosted_url
+                return await JSONResponse(data, headers=_DENY_HEADERS)(scope, receive, send)
+            if path in ("/embed.js","/launcher.css"):
+                js = path == "/embed.js"
+                response = Response(self.js if js else self.css, media_type="text/javascript" if js else "text/css", headers={
                     **_HEADERS, "Cross-Origin-Resource-Policy": "cross-origin",
                 })
             else:
                 qs = parse_qs(scope.get("query_string", b"").decode("ascii", "replace"), max_num_fields=64) if len(scope.get("query_string", b"")) < 2048 and scope.get("query_string", b"").count(b"&") < 64 else {}
-                page = await run_in_threadpool(self.catalog.support_page, project_id) if (
+                binding = await run_in_threadpool(self._binding, project_id) if (
                     not self.full_page and qs.get("mode") == ["overlay_and_page"]) else None
+                page = binding[0] if binding else ""
+                parent_origin = "" if self.full_page else _origin(project["origin"])
                 markup = self.html.replace('<main>', '<main data-expand-origin="' +
-                                           escape((page or ""), quote=True) + '">', 1)
+                                           escape(page, quote=True) + '" data-parent-origin="' +
+                                           escape(parent_origin, quote=True) + '">', 1)
                 allowed = "'none'" if self.full_page else _origin(project["origin"])
                 response = Response(markup, media_type="text/html", headers={
                     **_HEADERS, "Content-Security-Policy": _widget_policy(markup, allowed),

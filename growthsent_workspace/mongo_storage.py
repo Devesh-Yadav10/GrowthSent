@@ -18,12 +18,12 @@ from pymongo.write_concern import WriteConcern
 
 from relaydesk import operations as op
 from relaydesk.security import make_token, token_hash
-from relaydesk.store import SourceActionConflict, _now, _MAIL_COPY_LIMIT
+from relaydesk.store import SourceActionConflict, _now, _MAIL_COPY_LIMIT, _SUPPORT_SPACES
 from .catalog import SESSION_SECONDS, _email, _derive, _digest, _ITERATIONS, _project_fields, _ID
 from .storage import StorageUnavailable
 from growthsent_mcp.service import _origin
 
-from . import mongo_mail
+from . import mongo_mail, grants
 
 VERSION = 2
 IDENTITY = "growthsent-support-v1"
@@ -279,12 +279,27 @@ class MongoCatalog:
         b=self.support_binding(project_id)
         return b[0] if b else None
 
+    hosted_page_url = grants.hosted_page_url
+
+    def hosted_binding(self,project_id):
+        url=self.hosted_page_url(project_id)
+        if not url:return None
+        row=self.db.projects.find_one({"_id":project_id},{"hosted_url":1,"hosted_epoch":1,"epoch":1,"support_origin":1})
+        if not row or row.get("support_origin") or row.get("hosted_url")!=url or row.get("hosted_epoch")!=row["epoch"]:
+            return None
+        return url,row["epoch"]
+
+    def _support_target(self,row):
+        custom=row.get("support_origin")
+        if custom:return custom if custom!=row["origin"] else None
+        return self.hosted_page_url(row["_id"])
+
     def issue_install_grant(self,owner,project_id,mode,fingerprint):
         if mode not in ("overlay","overlay_and_page") or not re.fullmatch("[a-f0-9]{64}",fingerprint):return None
         raw=secrets.token_urlsafe(32)
         def issue(s):
             row=self.db.projects.find_one({"_id":project_id,"owner_id":owner},session=s)
-            if not row or (mode=="overlay_and_page" and (not row.get("support_origin") or row["support_origin"]==row["origin"])):return None
+            if not row or (mode=="overlay_and_page" and not self._support_target(row)):return None
             self.db.projects.update_one({"_id":project_id},{"$inc":{"write_version":1}},session=s)
             self.db.install_grants.insert_one({"digest":hashlib.sha256(raw.encode()).hexdigest(),"project_id":project_id,
                    "epoch":row["epoch"],"mode":mode,"fingerprint":fingerprint,"expires":_deadline(600)},session=s)
@@ -296,11 +311,21 @@ class MongoCatalog:
         def consume(s):
             row=self.db.projects.find_one({"_id":project_id},session=s)
             if not row or plan["app_origin"]!=row["origin"]:return False
-            page=row.get("support_origin") if plan["mode"]=="overlay_and_page" else None
-            if (plan["mode"]=="overlay_and_page" and (not page or page==row["origin"])) or plan.get("support_origin")!=page:return False
-            self.db.projects.update_one({"_id":project_id},{"$inc":{"write_version":1}},session=s)
-            return self.db.install_grants.delete_one({"digest":hashlib.sha256(raw.encode()).hexdigest(),"project_id":project_id,
-                "epoch":row["epoch"],"mode":plan["mode"],"fingerprint":plan["fingerprint"],"expires":{"$gt":_deadline(0)}},session=s).deleted_count==1
+            dual=plan["mode"]=="overlay_and_page"
+            page=self._support_target(row) if dual else None
+            if (dual and not page) or plan.get("support_origin")!=page:return False
+            used=self.db.install_grants.delete_one({"digest":hashlib.sha256(raw.encode()).hexdigest(),"project_id":project_id,
+                "epoch":row["epoch"],"mode":plan["mode"],"fingerprint":plan["fingerprint"],"expires":{"$gt":_deadline(0)}},session=s).deleted_count
+            if not used:return False
+            active=row.get("hosted_url") if row.get("hosted_epoch")==row["epoch"] else None
+            target=page if dual and not row.get("support_origin") else None
+            update={"$inc":{"write_version":1}}
+            if active!=target:
+                update["$inc"]["epoch"]=1
+                if target: update["$set"]={"hosted_url":target,"hosted_epoch":row["epoch"]+1}
+                else: update["$unset"]={"hosted_url":"","hosted_epoch":""}
+            self.db.projects.update_one({"_id":project_id},update,session=s)
+            return True
         return self.storage.transaction(consume)
 
     def thread_store(self,project_id):
@@ -326,11 +351,14 @@ class MongoThreadStore:
         if digest is not None and row and row["source_kind"]!="widget":return None
         return row
 
-    def _detail(self,s,row):
+    def _detail(self,s,row,*,owner=False):
         if row is None:return None
         detail=_pick(row,THREAD_FIELDS)
+        # Keep annotation rows outside the visitor transcript, including when
+        # rolling back to a release which didn't understand private notes.
+        key = {"$in":[row["id"], "note:"+row["id"]]} if owner and row["source_kind"]=="widget" else row["id"]
         detail["messages"]=[_pick(m,MESSAGE_FIELDS) for m in self.db.messages.find(
-            self._q(thread_id=row["id"]),session=s).sort("sequence",1)]
+            self._q(thread_id=key),session=s).sort("sequence",1)]
         if row["source_kind"]=="email":detail["email_source"]=row["email_source"]
         return detail
 
@@ -366,6 +394,12 @@ class MongoThreadStore:
             previous=self._receipt(s,"intake",operation_key,payload)
             if previous:return self._detail(s,self._thread(s,previous,token_hash,audience))
             stamp=_now()
+            today,tomorrow,retry=op.intake_window(stamp)
+            # The project write above forces a transaction retry between concurrent
+            # admissions. Bound the scan by project, the existing updated_at index and cap.
+            q=self._q(source_kind="widget",created_at={"$gte":today,"$lt":tomorrow},updated_at={"$gte":today})
+            if self.db.threads.count_documents(q,limit=op.DAILY_VISITOR_THREADS,session=s)>=op.DAILY_VISITOR_THREADS:
+                raise op.intake_quota_exceeded(retry)
             self._new(s,tid,space,subject,name,source_path,stamp,source_kind="widget")
             self.db.guest_access.insert_one(self._q(thread_id=tid,digest=token_hash,
                 expires=_timestamp(op.now()+op.GUEST_TTL),audience=audience),session=s)
@@ -420,7 +454,7 @@ class MongoThreadStore:
         return self.storage.transaction(listing)
 
     def get_thread(self,thread_id,token_hash=None,*,audience=""):
-        return self.storage.transaction(lambda s:self._detail(s,self._thread(s,thread_id,token_hash,audience)))
+        return self.storage.transaction(lambda s:self._detail(s,self._thread(s,thread_id,token_hash,audience),owner=token_hash is None))
 
     def add_message(self,thread_id,author,body,token_hash=None,*,internal_note=False,operation_key=None,audience=""):
         def add(s):
@@ -431,15 +465,45 @@ class MongoThreadStore:
             if (row["source_kind"]=="email")!=internal_note or (internal_note and (author!="owner" or token_hash is not None)):
                 raise SourceActionConflict("Imported email accepts internal notes only; widget conversations accept replies only")
             scope=f"{'note' if internal_note else 'reply'}:{author}:{thread_id}:{token_hash or 'owner'}"
-            if self._receipt(s,scope,operation_key,body):return self._detail(s,row)
+            if self._receipt(s,scope,operation_key,body):return self._detail(s,row,owner=token_hash is None)
             if row["status"]=="closed":raise ValueError("closed")
             if author not in ("visitor","owner") or (token_hash is not None and author!="visitor"):raise ValueError("invalid author")
+            if author=="visitor" and self.db.messages.count_documents(
+                    self._q(thread_id=thread_id,author="visitor"),limit=op.VISITOR_MESSAGES_PER_THREAD,
+                    session=s)>=op.VISITOR_MESSAGES_PER_THREAD:
+                raise op.reply_quota_exceeded()
             stamp=_now()
             self._remember(s,scope,operation_key,body,thread_id)
             self._message(s,thread_id,row["sequence"]+1,author,body,stamp,"internal_note" if internal_note else "reply")
             self.db.threads.update_one(self._q(id=thread_id),{"$inc":{"sequence":1},"$set":{"updated_at":stamp}},session=s)
-            return self._detail(s,self._thread(s,thread_id,token_hash,audience))
+            return self._detail(s,self._thread(s,thread_id,token_hash,audience),owner=token_hash is None)
         return self.storage.transaction(add)
+
+    def add_private_note(self,thread_id,body,*,operation_key=None):
+        def add(s):
+            row=self._lock_thread(s,thread_id)
+            if row is None:return None
+            if row["source_kind"]!="widget":
+                raise SourceActionConflict("Use the imported email note action for this conversation")
+            scope="private-note:"+thread_id
+            if not self._receipt(s,scope,operation_key,body):
+                if row["status"]=="closed":raise ValueError("closed")
+                self._remember(s,scope,operation_key,body,thread_id)
+                self._message(s,"note:"+thread_id,row["sequence"]+1,"owner",body,_now(),"internal_note")
+                self.db.threads.update_one(self._q(id=thread_id),{"$inc":{"sequence":1}},session=s)
+            return self._detail(s,row,owner=True)
+        return self.storage.transaction(add)
+
+    def set_space(self,thread_id,space):
+        if space not in _SUPPORT_SPACES:raise ValueError("invalid space")
+        def change(s):
+            row=self._lock_thread(s,thread_id)
+            if row is None:return None
+            if row["source_kind"]!="widget":raise SourceActionConflict("Imported email keeps its original filing space")
+            if row["space"]!=space:
+                self.db.threads.update_one(self._q(id=thread_id),{"$set":{"space":space,"updated_at":_now()}},session=s)
+            return self._detail(s,self._thread(s,thread_id),owner=True)
+        return self.storage.transaction(change)
 
     def set_status(self,thread_id,status):
         if status not in ("open","closed"):raise ValueError("invalid status")
@@ -447,7 +511,7 @@ class MongoThreadStore:
             row=self._lock_thread(s,thread_id)
             if row and row["status"]!=status:
                 self.db.threads.update_one(self._q(id=thread_id),{"$set":{"status":status,"updated_at":_now()}},session=s)
-            return self._detail(s,self._thread(s,thread_id))
+            return self._detail(s,self._thread(s,thread_id),owner=True)
         return self.storage.transaction(update)
 
     def revoke_guest(self,thread_id):
