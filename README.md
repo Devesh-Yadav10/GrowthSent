@@ -1,131 +1,276 @@
-# GrowthSent
+<div align="center">
 
-Project-scoped business mailboxes and a support desk for small teams, with an MCP installer for coding agents.
+<img src="docs/assets/growthsent-logo.svg" alt="GrowthSent — customer support and business mail" width="520" />
 
-**Development release:** see [PROFESSIONAL_MAIL_RELEASE.md](PROFESSIONAL_MAIL_RELEASE.md), [ATLAS_SUPPORT.md](ATLAS_SUPPORT.md) for native support and mailbox storage, and [CLERK_AUTH.md](CLERK_AUTH.md) for optional founder auth. Both local and Mongo modes use local mail transport only; production delivery is not configured.
+<h1>GrowthSent</h1>
 
-## Connected development workspace
+**The inbox infrastructure for small software teams.**
 
-**Mail backend:** see [local SMTP, webmail API and end-to-end runbook](MAIL_BACKEND.md). The original violet dashboard now exposes both a Support Desk and real local Mail workspace per project. Optional AWS setup checks are supported; outside delivery is not configured. See [the local dashboard guide](DASHBOARD_LOCAL.md).
+One workspace for customer conversations, project-specific mailboxes, and a support widget your coding agent can install.
 
-The existing support desk connects the polished dashboard, founder sessions, project-scoped inboxes and the MCP widget installer. It does not publish, change public DNS, send Internet mail, or connect the older hosted static preview.
+[![License: MIT](https://img.shields.io/badge/License-MIT-5843CA?style=flat-square)](LICENSE)
+![Python 3.12+](https://img.shields.io/badge/Python-3.12%2B-3776AB?style=flat-square&logo=python&logoColor=white)
+![FastAPI](https://img.shields.io/badge/FastAPI-API-009688?style=flat-square&logo=fastapi&logoColor=white)
+![MongoDB](https://img.shields.io/badge/MongoDB-Atlas-00684A?style=flat-square&logo=mongodb&logoColor=white)
+![MCP](https://img.shields.io/badge/MCP-Installer-5843CA?style=flat-square)
+![Status](https://img.shields.io/badge/Status-Development-F59E0B?style=flat-square)
 
-## Start the workspace
+[Overview](#why-growthsent) · [Demo](#demo) · [Architecture](#architecture) · [Tech stack](#tech-stack) · [Quickstart](#quickstart) · [Documentation](#documentation)
 
-Install Python 3.12+ and run from this folder:
+</div>
 
-~~~bash
+---
+
+## Why GrowthSent?
+
+A solo founder can launch multiple products, but each one needs a reliable way to receive customer feedback, manage support, and handle business email. Paying for multiple workspaces and configuring the same support surfaces repeatedly makes that harder than it needs to be.
+
+GrowthSent brings these workflows together: **one project, two dedicated workspaces.**
+
+| Support Desk | Mail |
+| :--- | :--- |
+| Private customer conversations, organized into Apps, Billing, Privacy and Bugs | Project-scoped inboxes, folders, drafts and threaded replies |
+| Embedded visitor widget or optional full support page | Verified-domain mailboxes and aliases; local SMTP test loop |
+| Coding-agent integration using MCP, with explicit owner approval | Advanced search, attachments, signatures, templates and contacts |
+| Guest access with expiring or revocable links | Durable outbound queue and local capture, with retry safeguards |
+
+> [!IMPORTANT]
+> GrowthSent is a development-stage project, **not a production internet mail host**. Inbound and outbound mail currently use local SMTP/capture. MongoDB Atlas integration, Atlas Search, Clerk authentication and AWS SES setup checks are optional. Live external email delivery, production deployment and subscriptions are not enabled by this repository.
+
+## Demo
+
+<div align="center">
+
+<img src="docs/assets/workflow.gif" alt="GrowthSent workflow: project selection, customer support widget, founder response and project mail inbox" width="100%" />
+
+<sub>Illustrative workflow using a disposable local workspace and fictional data. No real email is sent.</sub>
+
+</div>
+
+1. **Open a project** — a separate support desk and mailbox for each product.
+2. **Collect a request** — a customer submits a billing question through the private widget.
+3. **Reply from the desk** — the founder sees the thread and replies to the visitor.
+4. **Manage mail** — the project mailbox displays and organizes local test messages.
+
+## Architecture
+
+```mermaid
+flowchart TB
+    subgraph Client["Client surfaces"]
+        direction LR
+        F["Founder dashboard"]
+        V["Visitor widget / support page"]
+        C["Coding agent"]
+    end
+    subgraph Application["GrowthSent · FastAPI"]
+        A["Owner auth + project authorization"]
+        P["Public guest access / handoff"]
+        S["Support threads and notes"]
+        M["Mail API and message services"]
+        G["MCP install approvals"]
+        Q["Durable local outbox"]
+    end
+    R["Project-scoped repositories"]
+    subgraph Persistence["Storage · select one"]
+        direction LR
+        SQ[("SQLite · local")]
+        MO[("MongoDB Atlas")]
+        SEARCH["Atlas Search · optional"]
+    end
+    subgraph Local["Local transport only"]
+        SMTP["Loopback SMTP receiver"]
+        CAP["Local SMTP / .eml capture"]
+    end
+    subgraph Optional["Optional integrations"]
+        AUTH["Clerk JWT verification"]
+        DNS["Authoritative DNS checks"]
+        AWS["AWS SES identity / DKIM status"]
+    end
+    F -->|HTTPS in production / HTTP locally| A
+    V -->|Scoped visitor token| P
+    P --> S
+    A --> S
+    A --> M
+    A --> G
+    C -->|MCP: plan and apply| G
+    M --> Q
+    S --> R
+    M --> R
+    G --> R
+    Q --> R
+    R --> SQ
+    R -. Atlas mode .-> MO
+    MO -. opt-in .-> SEARCH
+    M -. query .-> SEARCH
+    S -. query .-> SEARCH
+    SMTP --> M
+    Q --> CAP
+    A -. optional .-> AUTH
+    M -. verification .-> DNS
+    M -. read-only setup .-> AWS
+    classDef accent fill:#ede9ff,stroke:#5843ca,color:#19192a
+    class A,S,M,G,Q,R accent
+```
+
+The founder and guest paths have separate authorization. Every stored conversation and message is scoped to a project. A coding agent reviews an exact install plan and obtains a single-use approval before applying changes. Mail transport is deliberately separate from the web server.
+
+## Tech stack
+
+| Layer | Technologies |
+| :--- | :--- |
+| Frontend | HTML, CSS, vanilla JavaScript; responsive violet dashboard |
+| Backend | Python 3.12+, FastAPI, Uvicorn, Pydantic |
+| Data | SQLite for local development; PyMongo + MongoDB Atlas for optional native storage |
+| Search | MongoDB Atlas Search (ranked lexical, fuzzy matching, prefix search) |
+| AI developer integration | Model Context Protocol (MCP); scanner, plan, approval and installer |
+| Authentication | Local founder sessions; optional Clerk JWT verification with PyJWT |
+| Mail | Python email/MIME, loopback SMTP, durable outbox and local `.eml` capture |
+| DNS & AWS | dnspython; optional Boto3 SES identity/DKIM status and IAM/STS checks |
+| Verification | pytest, Node.js test runner, browser acceptance via Playwright |
+
+## Quickstart
+
+**Requirements:** Python 3.12+, Git and a local shell. Node.js is optional for frontend tests. No cloud credentials or AWS subscription are required for the local workspace.
+
+### 1. Clone and install
+
+```bash
+git clone https://github.com/kunalraha-ai/GrowthSent.git
+cd GrowthSent
+
 python3 -m venv .venv
-. .venv/bin/activate
+source .venv/bin/activate
 python -m pip install -r requirements-dev.txt
-python -m growthsent_workspace.recovery init "$HOME/.growthsent-workspace"  # once only
-python -m growthsent_workspace.main add-founder founder@example.test
-python -m growthsent_workspace.main serve
-~~~
+```
 
-Choose a test password with at least 12 characters when prompted. Open **http://127.0.0.1:8011/#projects**, sign in, and create a project. Its **Website origin** must match the actual founder site, such as http://127.0.0.1:3000. Use 127.0.0.1 consistently rather than alternating with localhost.
+### 2. Initialize and start the dashboard
 
-The default data directory is ~/.growthsent-workspace. Use --data /absolute/private-directory before the subcommand to isolate a test or change the location. Founder sessions and project conversations persist on the server, not in browser storage. You can test another account by creating it through add-founder and opening an independent browser session. Do not reuse your production password in this demo.
+Use a fresh, disposable local data directory. Initialize it only once; don't reinitialize an existing workspace.
 
-## Connect the coding agent
+```bash
+export DATA="$PWD/.local-growthsent"
+python -m growthsent_workspace.recovery init "$DATA"
+python -m growthsent_workspace.main --data "$DATA" add-founder founder@example.test
+python -m growthsent_workspace.main --data "$DATA" serve --port 8011
+```
 
-Copy the project-specific Widget URL shown by the dashboard. Replace placeholders in the example below. The one repository identified by --repo is the only approved edit target.
+Choose a test password when prompted, then open **[http://127.0.0.1:8011/#projects](http://127.0.0.1:8011/#projects)** and sign in.
 
-~~~toml
+Create a project using the exact origin of your local product, such as `http://127.0.0.1:3000`. Open its **Support Desk** or **Mail**.
+
+### 3. Try the local mail workflow (optional)
+
+Keep the dashboard running. Start the loopback SMTP receiver in a second terminal, using the same activated environment and data directory:
+
+```bash
+source .venv/bin/activate
+export DATA="$PWD/.local-growthsent"
+python -m growthsent_workspace.mail_inbound --data-dir "$DATA" --port 8025
+```
+
+In a third terminal, run the included synthetic round-trip:
+
+```bash
+source .venv/bin/activate
+export DATA="$PWD/.local-growthsent"
+python staging/mail-roundtrip.py --data "$DATA" --founder founder@example.test
+```
+
+Enter your local founder password. The script creates synthetic mailboxes, sends and receives mail entirely on loopback, checks reply threading, and files a support ticket. Return to the dashboard to see the fixture project. Do not run this demo against production mail or a shared dispatch queue.
+
+### 4. Connect a coding agent via MCP (optional)
+
+Add a local MCP server to your coding agent, replacing the absolute paths and project identifier with those from your signed-in owner's Widget setup.
+
+```toml
 [mcp_servers.growthsent]
-command = "/absolute/growthsent-connected/.venv/bin/python"
-args = ["-m", "growthsent_mcp", "--repo", "/absolute/founder-staging-repo", "--app-origin", "http://127.0.0.1:3000", "--service-origin", "http://127.0.0.1:8011/p/PROJECT_ID", "mcp", "--allow-apply"]
-env = { PYTHONPATH = "/absolute/growthsent-connected", GROWTHSENT_INSTALL_GRANT_FILE = "/absolute/private/approval.txt" }
-~~~
+command = "/absolute/path/GrowthSent/.venv/bin/python"
+args = [
+  "-m", "growthsent_mcp",
+  "--repo", "/absolute/path/to/founder-app",
+  "--app-origin", "http://127.0.0.1:3000",
+  "--service-origin", "http://127.0.0.1:8011/p/PROJECT_ID",
+  "mcp", "--allow-apply"
+]
+env = { PYTHONPATH = "/absolute/path/GrowthSent", GROWTHSENT_INSTALL_GRANT_FILE = "/absolute/private/approval.txt" }
+```
 
-Prompt: **“Inspect this repo, ask me to choose an install mode, and show the GrowthSent widget diff. After I approve that exact plan, install it.”** For read-only mode, omit --allow-apply.
+Ask your coding agent to inspect the target repository and **show the install plan before applying it**. Choose an overlay-only widget or an overlay with an optional full support page. Approve the exact plan fingerprint in the owner dashboard; store the one-use grant in a private file outside source control. See the [MCP integration and local dashboard guide](DASHBOARD_LOCAL.md) and [staging example](staging/README.md).
 
-**Connected writes require owner approval, not just the agent's confirmation.** Review the diff and copy its exact 64-character fingerprint and mode to the selected project's signed-in Setup approval. The server returns a single-use, 10-minute grant for that project, origin, mode, fingerprint and current domain bindings. Transfer only this grant to a mode-0600 file outside the founder repo; set `GROWTHSENT_INSTALL_GRANT_FILE` to its absolute path in the MCP process. Do not paste it into the coding-agent prompt, Git, source, shell history or a URL. On Unix an operator can set `umask 077`, then use `getpass.getpass()` to paste into a newly created file without echoing. The machine user must own the file. A no-change replan writes nothing and needs no new grant. Changing origins, mode or fingerprint, expiration, or reuse requires new approval. This trusts the operator's local OS and pinned loopback service; it does not prove public DNS ownership.
+### 5. Optional cloud integrations
 
-For a CLI-only test, use the same options with `plan --mode overlay`, then `apply FINGERPRINT --mode overlay --confirm` instead of `mcp`. A changed file or route inventory requires a new plan. Next.js App Router uses one root layout; static sites support a single index page. A connected install targets the selected project, it does not provision a second standalone mailbox.
+All optional services are configured separately and remain disabled by default.
 
-## Prove one request
+| Integration | Setup |
+| :--- | :--- |
+| MongoDB Atlas storage | [MongoDB storage runbook](ATLAS_SUPPORT.md) |
+| Atlas Search | [Search configuration and index definitions](ATLAS_SEARCH.md) |
+| Clerk | [Founder authentication setup](CLERK_AUTH.md) |
+| AWS SES setup | [Read-only AWS status, roles and budget tools](AWS_FREE.md) |
+| Custom-domain verification | [DNS ownership and readiness](MAIL_DOMAIN_DNS.md) |
 
-1. Run the founder staging site with its registered origin.
-2. Open the Support widget and submit a clearly labeled synthetic Bugs request.
-3. In the GrowthSent dashboard, open the matching project, then Bugs. Reply.
-4. In the visitor widget, refresh the thread or reopen its private link.
-5. Switch to another project; the previous request should not be visible there.
+Never commit keys, session credentials, connection strings, customer data, or a real workspace directory.
 
-Projects and their SQLite mailboxes are isolated by server-side founder authorization. Public visitors get thread-specific credentials; they never get founder credentials. There is no public sign-up. The server is designed for loopback-only testing. Before a public pilot: target verified external origins, configure production authentication and HTTPS, and add distributed abuse controls, monitoring, and backups. Internet mail hosting, billing, and careers remain out of scope; the webmail backend now runs locally as described above.
+## Testing
 
-~~~bash
+From the repository root with the virtual environment active:
+
+```bash
 python -m pytest -q
 node --test tests/embed-permissions.test.cjs tests/widget-guest.test.cjs
 python tests/run-dashboard-ui.py
-~~~
-
-Optional frontend controller smoke: run the workspace on port 8096 with a **disposable empty database** and a fresh fixture founder. Then run `node tests/dashboard-smoke.cjs` with GROWTHSENT_TEST_EMAIL and GROWTHSENT_TEST_PASSWORD set to the fixture credentials. Set GROWTHSENT_TEST_ORIGIN if the server is on a different port. This exercises the served JavaScript with a DOM shim and creates test requests, not a visual browser test.
-
-### Two install modes
-
-- **Overlay only** (`overlay`): clicking the Support logo opens the real
-  visitor form over the founder's app, without navigating away. The project-scoped
-  iframe allows exactly the website origin configured for that GrowthSent project.
-- **Overlay + full support page** (`overlay_and_page`): the same overlay adds
-  **Open full support page (new tab)**. Once a message is sent, opening the full
-  page continues the same private conversation with a single-use, 60-second
-  handoff code in the fragment. The primary credential is never sent to the
-  other origin. Redemption is limited to the bound project/host/binding revision
-  and produces a separate credential valid for at most one hour. The browser
-  clears the fragment immediately; the current tab keeps its session separately. Unsent draft text stays in the overlay.
-  Requests and replies in either view go to the same project inbox.
-
-The MCP plan tool with no mode returns the two choices and directs the coding
-agent to ask the founder. After an explicit selection it returns a diff; apply
-requires that same mode, fingerprint and explicit confirmation. It never
-provisions domains or changes DNS. A confirmed update switches a recognized
-GrowthSent embed between modes without adding a duplicate.
-
-#### Register the optional page (operator setup)
-
-Use the same workspace data directory as the logged-in GrowthSent dashboard.
-No public API or coding-agent tool can bind a custom hostname.
-
-```sh
-python -m growthsent_workspace.main --data ./workspace-data bind-support-page PROJECT_ID http://127.0.0.1:8013
-python -m growthsent_workspace.main --data ./workspace-data serve-support-page PROJECT_ID --port 8013
 ```
 
-Start the regular workspace separately, then plan with `overlay_and_page`.
-The standalone listener exposes only visitor operations for the bound project;
-it does not expose the founder dashboard or APIs. An old binding stops serving
-after it is changed. For a real `https://qa.example.com`, first verify domain
-ownership and set up DNS and HTTPS outside GrowthSent. Bind that verified
-origin instead and route only that HTTPS host through your trusted reverse proxy
-to `serve-support-page`, preserving the exact Host. Never expose the loopback
-founder dashboard publicly or send real support traffic to this staging build.
-Automated DNS verification, hosting and production onboarding are not included.
+The test suite uses isolated synthetic data and loopback services. Optional MongoDB, Clerk and AWS adapter tests require their corresponding dependency files. Live service and public-delivery validation are separate from these local checks.
 
-### Guest access and retry behavior
+## Project layout
 
-New primary visitor links expire after 30 days. The signed-in founder can revoke all guest access for one conversation with `POST /api/workspace/projects/PROJECT_ID/threads/THREAD_ID/revoke-access` and JSON `{}`. This does not delete the ticket or founder access. Links issued before this migration lack a trusted expiration and no longer work after upgrade. A guest may start a new thread if they no longer have a valid credential.
+```text
+GrowthSent/
+├── dashboard/              # Responsive founder dashboard
+├── growthsent_workspace/   # FastAPI, auth, mail, storage and search
+├── growthsent_mcp/         # Coding-agent scanner, plan and widget installer
+├── relaydesk/              # Support conversation primitives
+├── staging/               # Disposable local integration examples
+├── tests/                 # API, storage, security and UI verification
+└── docs/assets/           # Brand and demo media
+```
 
-The widget sends a new random `Idempotency-Key` per submission/reply; intake also sends a separate secret `X-GrowthSent-Recovery`. Only identical content with both intake values recovers the same private conversation; reusing an operation with changed content conflicts. Visitor/owner replies are deduplicated per mailbox, thread and principal. Atomic SQLite transactions and persistent receipts survive restart. Keep both headers private and do not log them. Closing a conversation does not revoke an existing read link; use Revoke access. Older clients that omit idempotency headers are accepted but their retries are **not deduplicated**. Session storage is best-effort; clearing browser data can lose pending-operation recovery. Receipts live with the ticket, not in a separate public endpoint.
+## Documentation
 
-See [the offline storage and recovery runbook](RECOVERY.md) before adopting an older data directory or making/restoring a backup. A stopped or unready workspace must not be reinitialized over existing data.
+| Guide | Description |
+| :--- | :--- |
+| [Dashboard](DASHBOARD_LOCAL.md) | Project creation, widget setup and mail UI |
+| [Mail backend](MAIL_BACKEND.md) | Local SMTP flow, authenticated endpoints and limitations |
+| [Mail productivity](MAIL_PRODUCTIVITY.md) | Contacts, templates, signatures and labels |
+| [Content safety](MAIL_CONTENT_POLICY.md) | Attachment and MIME handling |
+| [Recovery](RECOVERY.md) | Backup, restore and explicit workspace initialization |
+| [Atlas storage](ATLAS_SUPPORT.md) / [Search](ATLAS_SEARCH.md) | Optional native Mongo storage and ranked search |
+| [Clerk auth](CLERK_AUTH.md) / [AWS setup](AWS_FREE.md) | Optional authentication and cloud control-plane checks |
 
+## Roadmap
 
-## Ranked Atlas Search
-See [ATLAS_SEARCH.md](ATLAS_SEARCH.md) for the optional MongoDB Search mode and reviewed indexes.
+- [ ] Production inbound and outbound mail transport with tested abuse prevention
+- [ ] Live runtime authentication and deployment
+- [ ] Production backups, retention, privacy controls and monitoring
+- [ ] Subscription entitlements and payments
 
-## Optional AWS no-charge foundations
-See [AWS_FREE.md](AWS_FREE.md) for opt-in SES setup diagnostics, IAM/STS checks, policy lint and free budget monitoring. Real mail transport remains disabled.
-
-## AWS readiness
-See [AWS_FREE.md](AWS_FREE.md) for the optional read-only mail identity setup checks and role configuration. Deployment-specific settings and credentials are not included.
+The local support desk and mailbox workflows are already implemented. These items are deployment and production-readiness work, not features that are claimed to be live.
 
 ## Previous SEO project
 
-The original SEO app is preserved on the [legacy-seo branch](https://github.com/kunalraha-ai/GrowthSent/tree/legacy-seo) at commit `f115a23ae29dd704ffbbbf264d94a149d5c807f4`. To check it out separately:
+The original GrowthSent SEO application and its complete history are preserved on [`legacy-seo`](https://github.com/kunalraha-ai/GrowthSent/tree/legacy-seo). You can retrieve it without changing the new app:
 
 ```bash
-git clone --branch legacy-seo https://github.com/kunalraha-ai/GrowthSent.git growthsent-seo
+git clone -b legacy-seo https://github.com/kunalraha-ai/GrowthSent.git growthsent-seo
 ```
 
-The original commit history remains intact. The new branch is a development implementation, not an internet-facing mail host.
+## License
+
+This implementation is released under the [MIT License](LICENSE).
+
+---
+
+<div align="center">
+  <sub>Built for independent founders and small software teams.</sub>
+</div>
