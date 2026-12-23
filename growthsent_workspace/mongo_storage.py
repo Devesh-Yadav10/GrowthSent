@@ -114,10 +114,10 @@ class MongoStorage:
         except PyMongoError:
             raise StorageUnavailable("Mongo workspace unavailable.") from None
 
-    def initialize(self):
+    def initialize(self, *, allowed_existing=frozenset()):
         # Reject an existing application namespace; no silent adoption or destructive reset.
-        if self.db.list_collection_names():
-            raise StorageUnavailable("Initialization requires an empty Mongo database.")
+        if set(self.db.list_collection_names()) - set(allowed_existing) or set(allowed_existing).intersection(COLLECTIONS):
+            raise StorageUnavailable("Initialization requires an empty Mongo database, excluding explicitly preserved unrelated collections.")
         for name in COLLECTIONS:
             self.db.create_collection(name)
         d=self.db

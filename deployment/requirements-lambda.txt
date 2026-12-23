@@ -1,0 +1,9 @@
+fastapi==0.141.1
+starlette==1.6.0
+pydantic==2.13.4
+anyio==4.14.2
+pymongo==4.20.3
+dnspython==2.9.2
+PyJWT[crypto]==2.13.0
+cryptography==50.0.0
+mangum==0.22.0
