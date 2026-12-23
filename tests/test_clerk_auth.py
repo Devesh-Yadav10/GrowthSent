@@ -146,3 +146,53 @@ def test_mongo_founder_binding(monkeypatch, key):
         assert c.get(P+"/me",headers=h).json()["user"]==a
         assert [p["id"] for p in c.get(P+"/projects",headers=h).json()["projects"]]==[alpha]
         assert c.get(P+f"/projects/{beta}/threads",headers=h).status_code==404
+
+
+def test_publishable_jwks_and_mongo_self_enrollment(monkeypatch,key):
+    import base64
+    from types import SimpleNamespace
+    mock=pytest.importorskip("mongomock")
+    from growthsent_workspace.mongo_storage import MongoStorage,MongoCatalog
+    monkeypatch.setattr("growthsent_workspace.mongo_storage.MongoClient",mock.MongoClient)
+    storage=MongoStorage("mongodb://localhost:27017","gs_clerk_jwks",require_initialized=False)
+    storage.transaction=lambda action:action(None)
+    storage.initialize()
+    cat=MongoCatalog(storage)
+    existing=cat.add_user("owner@example.test",PASS)
+    domain="https://www.example.test"
+    public="pk_live_"+base64.b64encode((ISS.removeprefix("https://")+"$").encode()).decode().rstrip("=")
+    for k,v in {"GROWTHSENT_AUTH_MODE":"clerk","GROWTHSENT_CLERK_ISSUER":ISS,
+                "GROWTHSENT_CLERK_PUBLISHABLE_KEY":public,
+                "GROWTHSENT_CLERK_AUTHORIZED_PARTIES":domain,
+                "GROWTHSENT_CLERK_SELF_ENROLL":"on"}.items(): monkeypatch.setenv(k,v)
+    monkeypatch.setattr(jwt.PyJWKClient,"get_signing_key_from_jwt",lambda self,t:SimpleNamespace(key=key.public_key()))
+    def signed(sub):
+        now=int(time.time());return jwt.encode({"iss":ISS,"iat":now,"nbf":now,"exp":now+60,
+            "sub":sub,"sid":"sess_Test","v":2,"azp":domain,"email":existing["email"]},
+            key,algorithm="RS256",headers={"kid":"test-rotation"})
+    with TestClient(create_app(mongo_storage=storage,base_origin=domain,public_https=True),base_url=domain) as c:
+        cfg=c.get(P+"/auth-config").json()
+        assert cfg=={"mode":"clerk","publishable_key":public,"frontend_api":ISS}
+        assert ISS in c.get("/").headers["content-security-policy"]
+        a=c.get(P+"/me",headers=bearer(signed("user_A")))
+        assert a.status_code==200,a.text
+        aa=a.json()["user"]
+        assert aa["id"]!=existing["id"]
+        assert aa["email"].endswith("@identity.invalid")
+        assert c.get(P+"/me",headers=bearer(signed("user_A"))).json()["user"]==aa
+        p=c.post(P+"/projects",headers=bearer(signed("user_A")),json={"name":"Tenant A"}).json()["project"]["id"]
+        b=c.get(P+"/me",headers=bearer(signed("user_B"))).json()["user"]
+        assert b["id"]!=aa["id"]
+        assert c.get(P+"/projects/"+p+"/threads",headers=bearer(signed("user_B"))).status_code==404
+        assert c.get(P+"/me",headers=bearer(token(key,azp=ORIGIN))).status_code==401
+        assert c.get(P+"/me",headers={"Host":"untrusted.example.test"}).status_code==400
+    assert storage.db.users.count_documents({})==3
+
+
+def test_reject_mismatched_publishable_domain(monkeypatch,key,tmp_path):
+    import base64
+    initialize(tmp_path)
+    a=Catalog(tmp_path).add_user("a@example.test",PASS)
+    configure(monkeypatch,key,{"user_A":a["id"]})
+    monkeypatch.setenv("GROWTHSENT_CLERK_PUBLISHABLE_KEY","pk_test_"+base64.b64encode(b"wrong.example.test$").decode())
+    with pytest.raises(ValueError):create_app(data_dir=tmp_path)

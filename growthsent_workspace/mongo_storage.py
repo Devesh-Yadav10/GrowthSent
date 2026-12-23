@@ -182,13 +182,30 @@ class MongoCatalog:
             raise ValueError("An account with that email already exists.") from None
         return {"id":uid,"email":address}
 
+    def enroll_clerk(self, issuer, subject):
+        # Never link by email or mutable profile data. Each issuer/subject
+        # receives a deterministic internal identity and private workspace.
+        uid=hashlib.sha256(("growthsent-clerk-v1\x00"+issuer+"\x00"+subject).encode()).hexdigest()[:32]
+        identity={"_id":uid,"external_issuer":issuer,"external_subject":subject}
+        try:
+            self.db.users.update_one(identity,{"$setOnInsert":{"id":uid,"email":uid+"@identity.invalid",
+                "salt":secrets.token_bytes(16),"iterations":_ITERATIONS,"password_hash":secrets.token_bytes(32)}},upsert=True)
+        except DuplicateKeyError:
+            # A competing valid enrollment may win; a conflicting preexisting
+            # local account or different issuer/subject must never be adopted.
+            pass
+        row=self.db.users.find_one(identity,{"id":1,"email":1})
+        if not row:
+            raise HTTPException(409,"Founder identity conflict.")
+        return _pick(row,("id","email"))
+
     def login(self,email,password):
         try: address=_email(email)
         except ValueError: return None
         if not isinstance(password,str) or not 1<=len(password)<=1024: return None
         row=self.db.users.find_one({"email":address})
         digest=_derive(password,row["salt"] if row else bytes(16),row["iterations"] if row else _ITERATIONS)
-        if not hmac.compare_digest(digest,row["password_hash"] if row else bytes(32)) or not row: return None
+        if not hmac.compare_digest(digest,row["password_hash"] if row else bytes(32)) or not row or row.get("external_issuer"): return None
         token=secrets.token_urlsafe(32)
         self.db.sessions.insert_one({"digest":_digest(token),"user_id":row["id"],"expires":_deadline(SESSION_SECONDS)})
         return {"user":_pick(row,("id","email")),"token":token}

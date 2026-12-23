@@ -101,7 +101,12 @@ def required_thread(value):
 
 @router.get("/auth-config")
 def auth_config(request: Request):
-    return {"mode": "clerk" if request.app.state.clerk_auth is not None else "local"}
+    auth = request.app.state.clerk_auth
+    if auth is None:
+        return {"mode": "local"}
+    if auth.publishable_key:
+        return {"mode":"clerk","publishable_key":auth.publishable_key,"frontend_api":auth.issuer}
+    return {"mode":"clerk"}
 
 
 @router.post("/login")

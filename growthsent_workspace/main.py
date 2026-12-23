@@ -29,8 +29,9 @@ CSP = (b"default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'
 
 
 class WorkspaceHeaders:
-    def __init__(self, app):
+    def __init__(self, app, dashboard_csp=CSP):
         self.app = app
+        self.dashboard_csp = dashboard_csp
         self.api = Boundary(app, CSP)
         self.mail_api = Boundary(app, CSP, max_body=2 * 1024 * 1024)
 
@@ -49,7 +50,7 @@ class WorkspaceHeaders:
         async def protect(message):
             if message["type"] == "http.response.start":
                 message["headers"] = list(message.get("headers", [])) + [
-                    (b"content-security-policy", CSP), (b"cache-control", b"no-store"),
+                    (b"content-security-policy", self.dashboard_csp), (b"cache-control", b"no-store"),
                     (b"referrer-policy", b"no-referrer"), (b"x-content-type-options", b"nosniff"),
                     (b"x-frame-options", b"DENY"),
                 ]
@@ -58,11 +59,15 @@ class WorkspaceHeaders:
         return await self.app(scope, receive, protect)
 
 
-def create_app(*, data_dir=None, base_origin="http://127.0.0.1:8011", mongo_storage=None):
+def create_app(*, data_dir=None, base_origin="http://127.0.0.1:8011", mongo_storage=None, public_https=False):
     if mongo_storage is not None and data_dir is not None:
         raise ValueError("Choose one storage backend explicitly.")
     origin = urlsplit(base_origin)
-    if origin.scheme != "http" or origin.hostname != "127.0.0.1" or not origin.port or base_origin != f"http://127.0.0.1:{origin.port}":
+    if public_https:
+        from .clerk_auth import _origin
+        if mongo_storage is None or origin.scheme != "https" or origin.port or _origin(base_origin) != base_origin:
+            raise ValueError("Public HTTPS requires native MongoDB and a canonical HTTPS host.")
+    elif origin.scheme != "http" or origin.hostname != "127.0.0.1" or not origin.port or base_origin != f"http://127.0.0.1:{origin.port}":
         raise ValueError("A canonical loopback origin with port is required.")
     @asynccontextmanager
     async def lifespan(app):
@@ -91,10 +96,19 @@ def create_app(*, data_dir=None, base_origin="http://127.0.0.1:8011", mongo_stor
     app.state.base_origin = base_origin
     from .clerk_auth import configure_founder_auth
     configure_founder_auth(app)
-    app.state.secure_cookie = False  # Loopback only; public deployment needs HTTPS.
+    if public_https and (app.state.clerk_auth is None or base_origin not in app.state.clerk_auth.parties):
+        raise ValueError("Public HTTPS requires issuer-verified Clerk authentication and exact dashboard origin.")
+    app.state.secure_cookie = public_https
     app.state.login_limit = RateLimiter(limit=10, window=60)
-    app.add_middleware(WorkspaceHeaders)
-    app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"])
+    auth = app.state.clerk_auth
+    dashboard_csp = CSP
+    if auth and auth.publishable_key:
+        # Enable scripts only from the configured first-party Clerk FAPI.
+        issuer=auth.issuer.encode("ascii")
+        dashboard_csp=CSP.replace(b"script-src 'self';", b"script-src 'self' "+issuer+b";").replace(
+            b"connect-src 'self';",b"connect-src 'self' "+issuer+b";")
+    app.add_middleware(WorkspaceHeaders,dashboard_csp=dashboard_csp)
+    app.add_middleware(TrustedHostMiddleware, allowed_hosts=[origin.hostname] if public_https else ["127.0.0.1", "localhost"])
     app.include_router(router)
     app.include_router(mail_router)
     app.include_router(aws_free_router)

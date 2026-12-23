@@ -123,7 +123,7 @@ The founder and guest paths have separate authorization. Every stored conversati
 | Data | SQLite for local development; PyMongo + MongoDB Atlas for optional native storage |
 | Search | MongoDB Atlas Search (ranked lexical, fuzzy matching, prefix search) |
 | AI developer integration | Model Context Protocol (MCP); scanner, plan, approval and installer |
-| Authentication | Local founder sessions; optional Clerk JWT verification with PyJWT |
+| Authentication | Local founder sessions; optional Clerk JWT/JWKS verification with PyJWT and ClerkJS |
 | Mail | Python email/MIME, loopback SMTP, durable outbox and local `.eml` capture |
 | DNS & AWS | dnspython; optional Boto3 SES identity/DKIM status and IAM/STS checks |
 | Verification | pytest, Node.js test runner, browser acceptance via Playwright |
@@ -205,7 +205,7 @@ All optional services are configured separately and remain disabled by default.
 | :--- | :--- |
 | MongoDB Atlas storage | [MongoDB storage runbook](ATLAS_SUPPORT.md) |
 | Atlas Search | [Search configuration and index definitions](ATLAS_SEARCH.md) |
-| Clerk | [Founder authentication setup](CLERK_AUTH.md) |
+| Clerk | [Founder authentication setup](CLERK_AUTH.md) · [Publishable-key integration](CLERK_LIVE.md) |
 | AWS SES setup | [Read-only AWS status, roles and budget tools](AWS_FREE.md) |
 | Custom-domain verification | [DNS ownership and readiness](MAIL_DOMAIN_DNS.md) |
 

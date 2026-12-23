@@ -47,6 +47,30 @@ const initials=name=>who(name).trim().split(/\s+/).slice(0,2).map(x=>Array.from(
 function when(s){const d=new Date(s);return Number.isNaN(+d)?'':new Intl.DateTimeFormat(undefined,{month:'short',day:'numeric',year:'numeric',hour:'numeric',minute:'2-digit'}).format(d)}
 function badge(s){return '<span class="badge '+cls(s)+'">'+esc(label(s))+'</span>'}
 function notify(msg){const node=document.querySelector('#toast');node.textContent=msg;node.classList.add('show');clearTimeout(toastTimer);toastTimer=setTimeout(()=>node.classList.remove('show'),4000)}
+let clerkBootstrap;
+async function loadClerkClient(cfg){
+ if(window.Clerk?.loaded)return;
+ if(!cfg.publishable_key)return; // Existing operator-managed SDK mode
+ const prefix=cfg.publishable_key.match(/^pk_(?:live|test)_([A-Za-z0-9+/=]+)$/);
+ let host;try{const decoded=atob(prefix[1]);if(!decoded.endsWith('$'))throw Error();host=decoded.slice(0,-1)}catch{throw new Error('Invalid Clerk sign-in configuration.')}
+ if(!/^[a-z0-9.-]+$/.test(host)||cfg.frontend_api!=='https://'+host)throw new Error('Invalid Clerk sign-in domain.');
+ if(!clerkBootstrap){
+  const loadScript=(src,key)=>new Promise((resolve,reject)=>{
+   const script=document.createElement('script');script.src=src;script.crossOrigin='anonymous';
+   if(key)script.setAttribute('data-clerk-publishable-key',key);
+   const timer=setTimeout(()=>{script.remove();reject(new Error('Clerk sign-in timed out.'))},15000);
+   script.onload=()=>{clearTimeout(timer);resolve()};script.onerror=()=>{clearTimeout(timer);script.remove();reject(new Error('Could not load Clerk sign-in.'))};
+   document.head.appendChild(script);
+  });
+  clerkBootstrap=(async()=>{
+   await loadScript(cfg.frontend_api+'/npm/@clerk/ui@1/dist/ui.browser.js');
+   await loadScript(cfg.frontend_api+'/npm/@clerk/clerk-js@6/dist/clerk.browser.js',cfg.publishable_key);
+   if(!window.Clerk)throw new Error('Clerk sign-in is unavailable.');
+   await window.Clerk.load({ui:{ClerkUI:window.__internal_ClerkUICtor},signInFallbackRedirectUrl:location.origin+'/#projects',signUpFallbackRedirectUrl:location.origin+'/#projects'});
+  })().catch(e=>{clerkBootstrap=null;throw e});
+ }
+ await clerkBootstrap;
+}
 async function api(path,{method='GET',body,headers={}}={}){
  const options={method,credentials:'same-origin',cache:'no-store',headers:{Accept:'application/json',...headers}};
  if(founderAuthMode==='clerk' && path!=='/auth-config' && window.Clerk?.session){
@@ -109,8 +133,8 @@ async function navigate(){
  if(!route[0]||route[0]==='home'){view='home';paint();return}
  view='wait';paint();
  try{
-  if(!founderAuthMode){const cfg=await api('/auth-config');if(e!==epoch)return;if(!['local','clerk'].includes(cfg.mode))throw new Error('Cannot identify the workspace sign-in method.');founderAuthMode=cfg.mode}
-  const identity=await api('/me');if(e!==epoch)return;user=identity.user;mailEnabled=identity.capabilities?.mail!==false;searchMode=identity.capabilities?.search==="atlas"?"atlas":"local";awsSetup=identity.capabilities?.aws_setup===true;
+  if(!founderAuthMode){const cfg=await api('/auth-config');if(e!==epoch)return;if(!['local','clerk'].includes(cfg.mode))throw new Error('Cannot identify the workspace sign-in method.');if(cfg.mode==='clerk')await loadClerkClient(cfg);if(e!==epoch)return;founderAuthMode=cfg.mode}
+  const identity=await api('/me');if(e!==epoch)return;user=identity.user;if(founderAuthMode==='clerk'&&user?.email?.endsWith('@identity.invalid'))user={...user,email:window.Clerk?.user?.primaryEmailAddress?.emailAddress||'Founder'};mailEnabled=identity.capabilities?.mail!==false;searchMode=identity.capabilities?.search==="atlas"?"atlas":"local";awsSetup=identity.capabilities?.aws_setup===true;
   const result=await api('/projects');if(e!==epoch)return;projects=result.projects;
   if(route[0]!=='project'){view='projects';paint();return}
   try{pid=decodeURIComponent(route[1]||'')}catch{pid=''}
