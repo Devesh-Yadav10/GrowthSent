@@ -30,7 +30,7 @@ return '<div class="landing"><header class="site-header"><div class="site-wrap m
 }
 // Private owner data lives on the server. Only transient view state lives here.
 const API='/api/workspace', pageSize=40;
-let mailEnabled=true, searchMode="local", awsSetup=false, founderAuthMode=null;
+let mailEnabled=true, searchMode="local", awsSetup=false, founderAuthMode=null, clerkConfigured=false;
 let user=null, projects=[], view='home', pid='', space='inbox', selected='', data=null, rows=[];
 let status='open', query='', offset=0, hasMore=false, drawer=false, reading=false;
 let epoch=0, listRun=0, detailRun=0, searchTimer=0, toastTimer=0, lastProject='';
@@ -85,7 +85,7 @@ async function api(path,{method='GET',body,headers={}}={}){
 }
 function resetBox(){resetMail();supportWrite=null;clearTimeout(searchTimer);listRun++;detailRun++;pid='';selected='';data=null;rows=[];query='';offset=0;status='open';hasMore=false;drawer=false;reading=false;listBusy=false;detailBusy=false;listError=detailError=projectError=''}
 function fail(e){if(e.status===401){logoutLocal();return true}return false}
-function logoutLocal(){++epoch;resetBox();document.querySelectorAll('dialog[open]').forEach(d=>d.close());user=null;projects=[];lastProject='';view='login';paint();if(location.hash!=='#login')history.replaceState(null,'','#login')}
+function logoutLocal(){if(clerkConfigured&&founderAuthMode==='clerk'){location.assign('/sign-in.html');return}++epoch;resetBox();document.querySelectorAll('dialog[open]').forEach(d=>d.close());user=null;projects=[];lastProject='';view='login';paint();if(location.hash!=='#login')history.replaceState(null,'','#login')}
 function topBar(actions=''){return '<header class="project-top"><div class="project-top-inner">'+brand()+'<nav aria-label="Workspace navigation">'+actions+'</nav></div></header>'}
 function block(title,body){return '<div class="project-shell">'+topBar()+'<main class="setup projects-page" id="main"><div class="kicker">GROWTHSENT WORKSPACE</div><h1>'+esc(title)+'</h1>'+body+'</main></div>'}
 function loginPage(){if(founderAuthMode==='clerk')return block('Founder sign-in',window.Clerk?.loaded?'<p>Continue with your workspace’s Clerk account.</p><button data-act="clerk-signin" class="button primary">Continue with Clerk</button>':'<p>This workspace uses Clerk. The founder sign-in client must be configured on this dashboard before you can sign in here.</p>');return '<div class="project-shell">'+topBar('<a class="button plain small" href="#home">Back to home</a>')+'<main id="main" class="login-wrap"><div class="login-card"><span class="feature-icon">'+icon('inbox',23)+'</span><div class="kicker">FOUNDER WORKSPACE</div><h1>Welcome back<span>.</span></h1><p>Sign in to manage your projects and reply to private conversations.</p><form id="login"><label>Email address<input name="email" type="email" autocomplete="username" required maxlength="254"></label><label>Password<input name="password" type="password" autocomplete="current-password" required maxlength="1024"></label><p role="alert" class="form-err"></p><button class="button primary">Sign in</button></form><small>Use the founder account created by your workspace administrator.</small></div></main></div>'}
@@ -133,7 +133,7 @@ async function navigate(){
  if(!route[0]||route[0]==='home'){view='home';paint();return}
  view='wait';paint();
  try{
-  if(!founderAuthMode){const cfg=await api('/auth-config');if(e!==epoch)return;if(!['local','clerk'].includes(cfg.mode))throw new Error('Cannot identify the workspace sign-in method.');if(cfg.mode==='clerk')await loadClerkClient(cfg);if(e!==epoch)return;founderAuthMode=cfg.mode}
+  if(!founderAuthMode){const cfg=await api('/auth-config');if(e!==epoch)return;if(!['local','clerk'].includes(cfg.mode))throw new Error('Cannot identify the workspace sign-in method.');if(cfg.mode==='clerk'){clerkConfigured=Boolean(cfg.publishable_key);await loadClerkClient(cfg)}if(e!==epoch)return;founderAuthMode=cfg.mode}
   const identity=await api('/me');if(e!==epoch)return;user=identity.user;if(founderAuthMode==='clerk'&&user?.email?.endsWith('@identity.invalid'))user={...user,email:window.Clerk?.user?.primaryEmailAddress?.emailAddress||'Founder'};mailEnabled=identity.capabilities?.mail!==false;searchMode=identity.capabilities?.search==="atlas"?"atlas":"local";awsSetup=identity.capabilities?.aws_setup===true;
   const result=await api('/projects');if(e!==epoch)return;projects=result.projects;
   if(route[0]!=='project'){view='projects';paint();return}
@@ -143,7 +143,7 @@ async function navigate(){
   space=keys.concat('setup').includes(route[2])?route[2]:'inbox';
   lastProject=pid;view='box';if(space!=='setup')listBusy=true;paint();
   if(space!=='setup'){await loadList(); if(e===epoch&&route[3]&&route[3]!==selected){await openLinkedThread(route[3],e)}}
- }catch(err){if(e!==epoch)return;if(err.status===401){user=null;projects=[];lastProject='';view='login'}else{projectError=err.message;view='unavailable'}paint()}
+ }catch(err){if(e!==epoch)return;if(err.status===401){if(clerkConfigured&&founderAuthMode==='clerk'){location.assign('/sign-in.html');return}user=null;projects=[];lastProject='';view='login'}else{projectError=err.message;view='unavailable'}paint()}
 }
 async function loadList(keep=false){
  if(view!=='box'||space==='setup')return;
@@ -220,7 +220,7 @@ document.addEventListener('click',async e=>{
  if(el.dataset.edit){edit(el,el.dataset.edit);return}
  switch(el.dataset.act){
   case 'features':document.getElementById('features')?.scrollIntoView({behavior:matchMedia('(prefers-reduced-motion:reduce)').matches?'auto':'smooth'});break;
-  case 'clerk-signin':try{await window.Clerk.redirectToSignIn({redirectUrl:location.origin+location.pathname+'#projects'})}catch{notify('Clerk sign-in could not start.')}break;
+  case 'clerk-signin':if(clerkConfigured){location.assign('/sign-in.html');break}try{await window.Clerk.redirectToSignIn({redirectUrl:location.origin+location.pathname+'#projects'})}catch{notify('Clerk sign-in could not start.')}break;
   case 'logout':await signout(el);break;
   case 'new-project':edit(el);break;
   case 'cancel':el.closest('dialog')?.close();break;
