@@ -2,6 +2,8 @@
 
 Thanks for helping make customer support and business mail easier for small teams. A small documentation improvement, a useful regression test, or a reproducible bug report is a valuable contribution. You do not need cloud credits or a paid account to get started.
 
+If you find GrowthSent useful, consider giving the [repository](https://github.com/kunalraha-ai/GrowthSent) a star to help other developers discover it, or fork it to explore, experiment, and contribute. Both are entirely optional and never a condition of having a contribution reviewed or accepted.
+
 ## 1. Find something to work on
 
 - Read the [README](README.md) to understand the two project workspaces: Support Desk and Mail.
