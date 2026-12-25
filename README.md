@@ -267,13 +267,6 @@ All participants are expected to follow the [Code of Conduct](CODE_OF_CONDUCT.md
 
 The local support desk and mailbox workflows are implemented. These roadmap items track production-readiness work in this repository, not a guarantee of availability on the separately operated hosted service.
 
-## Previous SEO project
-
-The original GrowthSent SEO application and its complete history are preserved on [`legacy-seo`](https://github.com/kunalraha-ai/GrowthSent/tree/legacy-seo). You can retrieve it without changing the new app:
-
-```bash
-git clone -b legacy-seo https://github.com/kunalraha-ai/GrowthSent.git growthsent-seo
-```
 
 ## License
 
