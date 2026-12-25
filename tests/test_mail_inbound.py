@@ -71,6 +71,27 @@ class InboundTests(unittest.TestCase):
         self.assertEqual(parsed["text"],"Hi & hello")
         self.assertEqual(parsed["html"],"")
 
+    def test_blank_plain_alternative_uses_html_preview(self):
+        cases = [
+            ("empty plain text", "", "<p>Hello from support</p>", "Hello from support"),
+            ("whitespace-only plain text", " \t\n", "<p>Hello from support</p>", "Hello from support"),
+            ("nonblank plain text takes precedence", "Plain text takes precedence",
+             "<p>Hello from support</p>", "Plain text takes precedence"),
+            ("both alternatives blank", "", "<p> </p>", ""),
+        ]
+        for label, plain, html, expected in cases:
+            with self.subTest(case=label):
+                store = MemoryStore()
+                message = EmailMessage()
+                message["From"] = "trader@external.test"
+                message.set_content(plain)
+                message.add_alternative(html, subtype="html")
+                ingest(store, rcpt_to=["bugs@tenant.test"], envelope_from="",
+                       raw=message.as_bytes(policy=policy.SMTP))
+                parsed = store.deliveries[0]["parsed"]
+                self.assertEqual(parsed["text"].strip(), expected)
+                self.assertEqual(parsed["html"], "")
+
     def test_size_and_malformed_rejected(self):
         store = MemoryStore()
         for raw, err in [(b"mail without headers",InvalidMail),(b"x"*(MAX_BYTES+1),MailTooLarge)]:
