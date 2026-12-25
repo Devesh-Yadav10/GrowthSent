@@ -12,7 +12,7 @@ is enabled.
 
 1. Copy the application directories (growthsent_workspace, growthsent_mcp,
    relaydesk, dashboard) and deployment/lambda_entry.py to an empty ZIP root.
-2. Install requirements-lambda.txt for Python 3.12 Linux ARM64 using binary
+2. Install [deployment/requirements-lambda.txt](../../deployment/requirements-lambda.txt) for Python 3.12 Linux ARM64 using binary
    wheels, then place the dependencies in the same ZIP root. Do not include
    private env files, caches, database data, or credentials.
 3. Create an encrypted Lambda function, 1 GB RAM, 25-second timeout, with only

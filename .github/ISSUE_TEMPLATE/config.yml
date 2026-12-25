@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a security vulnerability privately
+    url: https://github.com/kunalraha-ai/GrowthSent/security/policy
+    about: Read the security policy for private disclosure. Do not open a public issue.

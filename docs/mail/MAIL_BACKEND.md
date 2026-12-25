@@ -1,6 +1,6 @@
 # GrowthSent local webmail backend
 
-This is a working **project-scoped webmail API, SMTP receiver and outbound worker for local testing**. The existing support widget, founder sign-in, support dashboard and installer still run. The connected dashboard has a [local Mail workspace](DASHBOARD_LOCAL.md) backed by these APIs. This is **not a public MX, SMTP relay, IMAP/POP server or a production Zoho Mail replacement**. No AWS SDK, AWS account, DNS configuration, real provider credential or external recipient is required. Use synthetic data.
+This is a working **project-scoped webmail API, SMTP receiver and outbound worker for local testing**. The existing support widget, founder sign-in, support dashboard and installer still run. The connected dashboard has a [local Mail workspace](../getting-started/DASHBOARD_LOCAL.md) backed by these APIs. This is **not a public MX, SMTP relay, IMAP/POP server or a production Zoho Mail replacement**. No AWS SDK, AWS account, DNS configuration, real provider credential or external recipient is required. Use synthetic data.
 
 ## Run the complete loop
 
@@ -79,4 +79,4 @@ On an email ticket, `email_source.message_id` identifies the original in that pr
 
 **Run tests:** `python -m pytest -q` and `node --test tests/embed-permissions.test.cjs`. All mail tests use fresh synthetic data; no AWS or public mail server is contacted.
 
-See [the offline storage and recovery runbook](RECOVERY.md) before adopting an older data directory or making/restoring a backup. A stopped or unready workspace must not be reinitialized over existing data.
+See [the offline storage and recovery runbook](../operations/RECOVERY.md) before adopting an older data directory or making/restoring a backup. A stopped or unready workspace must not be reinitialized over existing data.

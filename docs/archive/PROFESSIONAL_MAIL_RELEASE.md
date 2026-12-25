@@ -1,5 +1,7 @@
 # GrowthSent professional mailbox: local / Atlas-capable development build
 
+> Historical verification record for an earlier development snapshot. Test results and deployment status below are not a current production guarantee. For active guides, see the [documentation index](../README.md).
+
 This is a code release, not a public email service. It retains the original GrowthSent support desk and project-specific mailbox dashboard, and the separate local SQLite mode. Mongo mode is intended to use the a dedicated MongoDB Atlas database through the PyMongo driver; a network-enabled runtime is required. There are no secrets in this source bundle. No AWS resources, public DNS, live Atlas database writes, production mail, or payment setup are part of this release.
 
 ## What a professional mailbox needs
@@ -31,7 +33,7 @@ See the workstream-specific documents and test results below. A local transport'
 | Auth | Optional Clerk v2 JWT verifier with operator-enrolled subject mapping, no local fallback in configured Clerk mode. The actual Clerk JS client and real sign-in/MFA are not configured. |
 | Storage | Project-specific persisted mail and outbox counters, 512 MiB logical mail budget and 64 MiB queue raw budget; Mongo chunked raw and attachment bytes, SQLite and Mongo remain independent. |
 
-No rich HTML composing/rendering, attachments auto-forwarding, schedule-send, snooze, IMAP/POP server, automatic email forwarding, shared team roles, payment/subscription gateway, real carrier transport, or production spam classifier has been added. Basic user-visible Spam folder and safety policy are in place. Forwarding intentionally copies only plain text, not original recipients' hidden Bcc addresses or attachments. See `MAIL_CONTENT_POLICY.md`, `MAIL_PRODUCTIVITY.md`, `MAIL_DOMAIN_DNS.md`, `CLERK_AUTH.md`, `ATLAS_SUPPORT.md`, and `tests/MAIL_UI_ACCEPTANCE.md`.
+No rich HTML composing/rendering, attachments auto-forwarding, schedule-send, snooze, IMAP/POP server, automatic email forwarding, shared team roles, payment/subscription gateway, real carrier transport, or production spam classifier has been added. Basic user-visible Spam folder and safety policy are in place. Forwarding intentionally copies only plain text, not original recipients' hidden Bcc addresses or attachments. See [`MAIL_CONTENT_POLICY.md`](../mail/MAIL_CONTENT_POLICY.md), [`MAIL_PRODUCTIVITY.md`](../mail/MAIL_PRODUCTIVITY.md), [`MAIL_DOMAIN_DNS.md`](../mail/MAIL_DOMAIN_DNS.md), [`CLERK_AUTH.md`](../integrations/CLERK_AUTH.md), [`ATLAS_SUPPORT.md`](../integrations/ATLAS_SUPPORT.md), and [mail dashboard acceptance](../../tests/MAIL_UI_ACCEPTANCE.md).
 
 ## Reproduce verification
 

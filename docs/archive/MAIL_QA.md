@@ -1,5 +1,7 @@
 # GrowthSent webmail backend: local release evidence
 
+> Historical verification record for an earlier development snapshot. Test results and deployment status below are not a current production guarantee. For active guides, see the [documentation index](../README.md).
+
 **Scope.** A local integration release, not an Internet email service or an authenticated SMTP/IMAP mailbox for third-party clients. No AWS calls, live account credentials, real DNS verification, external messages or public listeners were used in validation. All generated test data and mailbox files were outside the source package.
 
 **Result:** The clean extracted source passed all **29 Python tests** (including four end-to-end mail tests) and **two Node widget tests**. The Python run emitted two dependency deprecation warnings. No fixture database or mail capture was required from the development workspace.
@@ -27,9 +29,9 @@ python -m pytest -q
 node --test tests/embed-permissions.test.cjs
 ~~~
 
-For a human-readable loop with the local services, run [the mail walkthrough](MAIL_BACKEND.md#run-the-complete-loop). HTTP 202 means **queued**, not delivered. A terminal worker result of **sent** means accepted by the selected **local** capture/SMTP transport, not by an Internet mailbox.
+For a human-readable loop with the local services, run [the mail walkthrough](../mail/MAIL_BACKEND.md#run-the-complete-loop). HTTP 202 means **queued**, not delivered. A terminal worker result of **sent** means accepted by the selected **local** capture/SMTP transport, not by an Internet mailbox.
 
 ## Verification limits
 
 - Tested with Python 3.12.16, FastAPI 0.141.1, MCP 1.29.0, Uvicorn 0.52.1 and HTTPX 0.28.1. The original pinned MCP 1.30.0 and Uvicorn 0.58.0 were not available together in the local package cache. A fresh install of those exact pins was not independently verified, and no dependencies were fetched for this QA pass.
-- No deployment, third-party client test, live DNS/relay, concurrency benchmark, long-term delivery or spam evaluation, disaster recovery drill or all-data erasure audit was part of this test. Before accepting real customer mail, use the release gates in [MAIL_BACKEND.md](MAIL_BACKEND.md#what-remains-before-a-real-mail-service).
+- No deployment, third-party client test, live DNS/relay, concurrency benchmark, long-term delivery or spam evaluation, disaster recovery drill or all-data erasure audit was part of this test. Before accepting real customer mail, use the release gates in [MAIL_BACKEND.md](../mail/MAIL_BACKEND.md#what-remains-before-a-real-mail-service).

@@ -1,4 +1,4 @@
-"""Offline, local-only workspace lifecycle. Use --help and RECOVERY.md."""
+"""Offline, local-only workspace lifecycle. Use --help and docs/operations/RECOVERY.md."""
 from contextlib import closing, contextmanager, ExitStack
 import argparse
 import fcntl

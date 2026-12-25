@@ -157,6 +157,6 @@ def configure_founder_auth(app, env=None):
             if app.state.clerk_auth.self_enroll and not hasattr(app.state.catalog,"enroll_clerk"):
                 raise ValueError("Clerk self-enrollment requires native MongoDB storage.")
         except (ValueError, TypeError, ImportError, KeyError):
-            raise ValueError("Invalid Clerk configuration. See CLERK_AUTH.md.") from None
+            raise ValueError("Invalid Clerk configuration. See docs/integrations/CLERK_AUTH.md.") from None
     else:
         raise ValueError("Unknown GROWTHSENT_AUTH_MODE. Choose local or clerk.")

@@ -1,0 +1,74 @@
+# Contributing to GrowthSent
+
+Thanks for helping make customer support and business mail easier for small teams. A small documentation improvement, a useful regression test, or a reproducible bug report is a valuable contribution. You do not need cloud credits or a paid account to get started.
+
+## 1. Find something to work on
+
+- Read the [README](README.md) to understand the two project workspaces: Support Desk and Mail.
+- Browse [open issues](https://github.com/kunalraha-ai/GrowthSent/issues) and look for the [good first issue](https://github.com/kunalraha-ai/GrowthSent/labels/good%20first%20issue) label.
+- Check for an existing issue or pull request before starting a new task. If you want to work on an issue, comment with a brief plan and ask to be assigned. Wait for the maintainer to confirm if the issue is already claimed or the proposed change needs coordination. If your plans change, let the maintainer know so another contributor can pick it up.
+- For a substantial new feature, discuss the scope in an issue before writing code. Small, unclaimed documentation corrections can be proposed directly as a pull request.
+- Report vulnerabilities **privately** using the [security policy](SECURITY.md), rather than opening a public issue.
+
+## 2. Set up a local fork
+
+Fork the repository on GitHub, then clone your fork. Replace `YOUR-GITHUB-USERNAME` with your actual username.
+
+```sh
+git clone https://github.com/YOUR-GITHUB-USERNAME/GrowthSent.git
+cd GrowthSent
+git remote add upstream https://github.com/kunalraha-ai/GrowthSent.git
+git switch -c fix/my-first-change
+```
+
+Use Python 3.12 or newer and Git on Linux/macOS or WSL. Node.js 18 or newer is needed for the JavaScript tests and dashboard smoke runner. Follow the [local quickstart](README.md#quickstart) to install dependencies and initialize a fresh disposable workspace. If you only change documentation, you can skip starting the server.
+
+Use the built-in local data store, fictional addresses ending in `.test`, and loopback services. Optional cloud integrations are not needed for beginner issues. Keep local data, passwords, session cookies, install grants, database URLs, API keys and environment files out of commits and screenshots. Do not test against the hosted app or send real mail.
+
+## 3. Make one focused change
+
+| Area | Where to look |
+| --- | --- |
+| Dashboard and mail UI | [dashboard/](dashboard/) |
+| Support and mail API, storage and local mail transport | [growthsent_workspace/](growthsent_workspace/) |
+| MCP installer and embeddable support widget | [growthsent_mcp/](growthsent_mcp/) |
+| Local support primitives | [relaydesk/](relaydesk/) |
+| Local integration examples | [staging/](staging/) |
+| Tests | [tests/](tests/) |
+
+Follow the surrounding code style, keep the change as small as practical, and avoid unrelated formatting, dependencies or rewrites. Preserve project boundaries, existing permissions, local-only transport safeguards and accessibility. If your task reveals a security-sensitive change, pause and consult the [security policy](SECURITY.md).
+
+### AI-assisted contributions
+
+AI tools are welcome as assistants. You are responsible for every line submitted. Read and understand the changes, verify the results yourself, and be prepared to explain or revise them. Briefly disclose meaningful AI assistance in your pull request (for example, using an assistant to suggest an implementation or generate tests). Do not invent benchmark results, test outcomes, or attribution. Never share secrets, real customer data or another person's private code with AI tools.
+
+## 4. Verify the change
+
+Run the relevant checks from the repository root, with the virtual environment active:
+
+| Change | Suggested check |
+| --- | --- |
+| Documentation | Preview the Markdown, check links and verify changed instructions against the local workflow where possible. |
+| Python backend | `python -m pytest -q` (or a specific test module relevant to your change) |
+| Widget/launcher | `node --test tests/embed-permissions.test.cjs tests/widget-guest.test.cjs` |
+| Dashboard JS | `python tests/run-dashboard-ui.py` |
+
+For visual or interaction changes, also exercise the affected page in a browser using the local app, including mobile layout and keyboard interaction where relevant. The dashboard smoke script is not a substitute for a rendered-browser check.
+
+See the [testing guide](README.md#testing) and [documentation index](README.md#documentation) for more context. Add a regression test for a code bug when practical. Report what you actually ran, what passed, and what you could not test. Never use production credentials or live data to make a local test pass.
+
+## 5. Submit and review
+
+```sh
+git status
+git diff
+git add path/to/changed-file
+git commit -m "fix: describe the change"
+git push -u origin fix/my-first-change
+```
+
+Replace `path/to/changed-file` with your own reviewed files; repeat for any other intended files. Open one pull request from your fork to GrowthSent's `main` branch. Describe the problem, your fix, how to reproduce and verify the result, and any limitations. Link the issue (use `Fixes #123` only if this PR fully resolves it). Include before/after screenshots for visual changes when useful, with synthetic data.
+
+Keep the PR focused and respond respectfully to review. Maintainers may request changes or decline changes that do not fit the project. A passing test is helpful evidence, not automatic approval or permission to deploy. No code is automatically entitled to a merge.
+
+Contributions are governed by our [Code of Conduct](CODE_OF_CONDUCT.md) and existing [MIT license](LICENSE). Thanks for contributing!

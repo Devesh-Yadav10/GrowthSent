@@ -32,7 +32,7 @@ No AWS, DNS, transport or hosted/demo changes are involved.
    Verify the database inventory. Do not drop or adopt unrelated collections automatically. The existing init command refuses a nonempty
    database; review the setup with the operator before initializing an empty,
    dedicated application database or performing an explicit safe migration.
-2. Review the three versioned definitions in ATLAS_SEARCH_INDEXES.json:
+2. Review the three versioned definitions in [ATLAS_SEARCH_INDEXES.json](../../ATLAS_SEARCH_INDEXES.json):
    `growthsent_mail_v1` (mail_items), `growthsent_threads_v1` (threads),
    `growthsent_support_messages_v1` (messages). Print the same definitions
    offline with `python -m growthsent_workspace.mongo_main search-plan`.

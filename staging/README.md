@@ -4,7 +4,7 @@ This recipe targets the **local guest BOM sandbox** in a disposable copy of Omni
 
 ### 1. Prepare two local copies
 
-Use the connected GrowthSent source and a fresh copy of OmniProcure. Set `GS` and `OMNI` to their absolute paths in each terminal. Use the Python environment from the GrowthSent README for its commands. For OmniProcure, use a separate Python environment with `pip install -r requirements.txt` plus its locked Node dependencies (`npm ci`). The verified source archive pins Next.js 16.5.1. Do not copy any `.env*` files. Browser/server URLs below use **127.0.0.1**, not `localhost`.
+Use the connected GrowthSent source and a fresh copy of OmniProcure. Set `GS` and `OMNI` to their absolute paths in each terminal. Use the Python environment from the [GrowthSent README](../README.md#quickstart) for its commands. For OmniProcure, use a separate Python environment with `pip install -r requirements.txt` plus its locked Node dependencies (`npm ci`). The verified source archive pins Next.js 16.5.1. Do not copy any `.env*` files. Browser/server URLs below use **127.0.0.1**, not `localhost`.
 
 ### 2. Create a disposable founder and project
 
@@ -33,7 +33,7 @@ python -c 'import getpass,os,pathlib;pathlib.Path(os.environ["GROWTHSENT_INSTALL
 python staging/install-omniprocure.py "$OMNI" YOUR_PROJECT_ID --mode overlay --apply-reviewed REVIEWED_FINGERPRINT
 ```
 
-A new approval is needed for a different diff or after its ten-minute expiry. Stop if the diff, origin or selected project changed. The disposable staging helper scans through the real MCP, checks the allowed one-line change, applies the reviewed plan, and verifies no change remains. An unexpected diff is refused. For the second mode, first bind and serve a support page at a separate origin as described in the workspace README, then use `--mode overlay_and_page`. Add `--write-patch PATH` to save **your** personalized diff. This does not create accounts, send data, commit, push, or publish anything. General and Bugs are offered; the guest explicitly selects Bugs. The URL fragment and the BOM contents do not automatically enter the ticket.
+A new approval is needed for a different diff or after its ten-minute expiry. Stop if the diff, origin or selected project changed. The disposable staging helper scans through the real MCP, checks the allowed one-line change, applies the reviewed plan, and verifies no change remains. An unexpected diff is refused. For the second mode, first bind and serve a support page at a separate origin as described in the [MCP installer guide](../docs/integrations/MCP_INSTALLER.md), then use `--mode overlay_and_page`. Add `--write-patch PATH` to save **your** personalized diff. This does not create accounts, send data, commit, push, or publish anything. General and Bugs are offered; the guest explicitly selects Bugs. The URL fragment and the BOM contents do not automatically enter the ticket.
 
 ### 4. Run isolated OmniProcure
 

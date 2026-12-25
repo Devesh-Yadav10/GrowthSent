@@ -1,5 +1,7 @@
 # GrowthSent local hardening release — 22 December 2026
 
+> Historical verification record for an earlier development snapshot. Test results and deployment status below are not a current production guarantee. For active guides, see the [documentation index](../README.md).
+
 Four GPT-6.2 Astra Ultra workstreams were developed independently, merged, and tested together. This is a local synthetic staging release, not a hosted customer launch.
 
 ## Delivered changes and verification
@@ -13,7 +15,7 @@ Four GPT-6.2 Astra Ultra workstreams were developed independently, merged, and t
 
 ## Run and verify
 
-See README.md, DASHBOARD_LOCAL.md, MAIL_BACKEND.md, RECOVERY.md and staging/README.md in that order. Use a new data directory or the explicit offline legacy migration procedure. Do not initialize over previous data. Never run this development transport or a captured email against a real recipient.
+See [README](../../README.md), [`DASHBOARD_LOCAL.md`](../getting-started/DASHBOARD_LOCAL.md), [`MAIL_BACKEND.md`](../mail/MAIL_BACKEND.md), [`RECOVERY.md`](../operations/RECOVERY.md) and [staging recipe](../../staging/README.md) in that order. Use a new data directory or the explicit offline legacy migration procedure. Do not initialize over previous data. Never run this development transport or a captured email against a real recipient.
 
 - Final integrated suite: **42 Python tests passed** (two existing dependency deprecation warnings); 1 additional cross-workstream test passed independently after suite collection, for 43 verified Python cases.
 - **4 Node widget/controller unit checks passed**. Both dashboard controller smoke suites passed against the final integrated server and loopback SMTP.

@@ -15,7 +15,7 @@ One workspace for customer conversations, project-specific mailboxes, and a supp
 ![MCP](https://img.shields.io/badge/MCP-Installer-5843CA?style=flat-square)
 ![Status](https://img.shields.io/badge/Status-Development-F59E0B?style=flat-square)
 
-[Overview](#why-growthsent) · [Demo](#demo) · [Architecture](#architecture) · [Tech stack](#tech-stack) · [Quickstart](#quickstart) · [Documentation](#documentation)
+[Quickstart](#quickstart) · [Demo](#demo) · [Architecture](#architecture) · [Documentation](docs/README.md) · [Contributing](CONTRIBUTING.md) · [Website](https://www.growthsent.com/)
 
 </div>
 
@@ -35,7 +35,7 @@ GrowthSent brings these workflows together: **one project, two dedicated workspa
 | Guest access with expiring or revocable links | Durable outbound queue and local capture, with retry safeguards |
 
 > [!IMPORTANT]
-> GrowthSent is a development-stage project, **not a production internet mail host**. Inbound and outbound mail currently use local SMTP/capture. MongoDB Atlas integration, Atlas Search, Clerk authentication and AWS SES setup checks are optional. Live external email delivery, production deployment and subscriptions are not enabled by this repository.
+> This open-source checkout is a **development build**, not a turnkey Internet mail host. Its default mail transport is loopback SMTP / local capture. Optional MongoDB Atlas, Atlas Search, Clerk and AWS SES setup checks are available. The [hosted GrowthSent service](https://www.growthsent.com/) is operated separately; the source here does not establish hosted email delivery, subscription availability or production readiness.
 
 ## Demo
 
@@ -130,7 +130,7 @@ The founder and guest paths have separate authorization. Every stored conversati
 
 ## Quickstart
 
-**Requirements:** Python 3.12+, Git and a local shell. Node.js is optional for frontend tests. No cloud credentials or AWS subscription are required for the local workspace.
+**Requirements:** Python 3.12+, Git and a POSIX shell (Linux, macOS or WSL). Node.js is optional for frontend tests. Run the following commands from the repository root unless stated otherwise. No cloud credentials or AWS subscription are required for the local workspace.
 
 ### 1. Clone and install
 
@@ -180,7 +180,7 @@ Enter your local founder password. The script creates synthetic mailboxes, sends
 
 ### 4. Connect a coding agent via MCP (optional)
 
-For hosted GrowthSent, follow the [MCP installation, verification and rollback guide](MCP_INSTALLER.md). The coding agent runs a **local stdio server** on the machine containing the app. Here is the corresponding **loopback** development configuration:
+For hosted GrowthSent, follow the [MCP installation, verification and rollback guide](docs/integrations/MCP_INSTALLER.md). The coding agent runs a **local stdio server** on the machine containing the app. Here is the corresponding **loopback** development configuration:
 
 ```toml
 [mcp_servers.growthsent]
@@ -195,7 +195,7 @@ args = [
 env = { PYTHONPATH = "/absolute/path/GrowthSent", GROWTHSENT_INSTALL_GRANT_FILE = "/absolute/private/approval.txt" }
 ```
 
-Ask your coding agent to inspect the target repository and **show the install plan before applying it**. Choose an overlay-only widget or an overlay with an optional full support page. Approve the exact plan fingerprint in the owner dashboard; store the one-use grant in a private file outside source control. See the [MCP integration and local dashboard guide](DASHBOARD_LOCAL.md) and [staging example](staging/README.md).
+Ask your coding agent to inspect the target repository and **show the install plan before applying it**. Choose an overlay-only widget or an overlay with an optional full support page. Approve the exact plan fingerprint in the owner dashboard; store the one-use grant in a private file outside source control. See the [local dashboard guide](docs/getting-started/DASHBOARD_LOCAL.md) and [staging example](staging/README.md).
 
 ### 5. Optional cloud integrations
 
@@ -203,11 +203,11 @@ All optional services are configured separately and remain disabled by default.
 
 | Integration | Setup |
 | :--- | :--- |
-| MongoDB Atlas storage | [MongoDB storage runbook](ATLAS_SUPPORT.md) |
-| Atlas Search | [Search configuration and index definitions](ATLAS_SEARCH.md) |
-| Clerk | [Founder authentication setup](CLERK_AUTH.md) · [Publishable-key integration](CLERK_LIVE.md) |
-| AWS SES setup | [Read-only AWS status, roles and budget tools](AWS_FREE.md) |
-| Custom-domain verification | [DNS ownership and readiness](MAIL_DOMAIN_DNS.md) |
+| MongoDB Atlas storage | [MongoDB storage runbook](docs/integrations/ATLAS_SUPPORT.md) |
+| Atlas Search | [Search configuration and index definitions](docs/integrations/ATLAS_SEARCH.md) |
+| Clerk | [Founder authentication setup](docs/integrations/CLERK_AUTH.md) · [Publishable-key integration](docs/integrations/CLERK_LIVE.md) |
+| AWS SES setup | [Read-only AWS status, roles and budget tools](docs/integrations/AWS_FREE.md) |
+| Custom-domain verification | [DNS ownership and readiness](docs/mail/MAIL_DOMAIN_DNS.md) |
 
 Never commit keys, session credentials, connection strings, customer data, or a real workspace directory.
 
@@ -233,20 +233,30 @@ GrowthSent/
 ├── relaydesk/              # Support conversation primitives
 ├── staging/               # Disposable local integration examples
 ├── tests/                 # API, storage, security and UI verification
-└── docs/assets/           # Brand and demo media
+└── docs/                  # Guides, operations, archived verification and assets
 ```
 
 ## Documentation
 
-| Guide | Description |
+Start with the [documentation index](docs/README.md). Commands in the active guides run from the repository root unless noted otherwise.
+
+| Guide | Start here for |
 | :--- | :--- |
-| [Dashboard](DASHBOARD_LOCAL.md) | Project creation, widget setup and mail UI |
-| [Mail backend](MAIL_BACKEND.md) | Local SMTP flow, authenticated endpoints and limitations |
-| [Mail productivity](MAIL_PRODUCTIVITY.md) | Contacts, templates, signatures and labels |
-| [Content safety](MAIL_CONTENT_POLICY.md) | Attachment and MIME handling |
-| [Recovery](RECOVERY.md) | Backup, restore and explicit workspace initialization |
-| [Atlas storage](ATLAS_SUPPORT.md) / [Search](ATLAS_SEARCH.md) | Optional native Mongo storage and ranked search |
-| [Clerk auth](CLERK_AUTH.md) / [AWS setup](AWS_FREE.md) | Optional authentication and cloud control-plane checks |
+| [Local dashboard](docs/getting-started/DASHBOARD_LOCAL.md) | Projects, support desk, mail UI and widget setup |
+| [Mail backend](docs/mail/MAIL_BACKEND.md) | Local SMTP / capture workflow and authenticated API |
+| [MCP installer](docs/integrations/MCP_INSTALLER.md) | Review and approve a widget install plan |
+| [Storage recovery](docs/operations/RECOVERY.md) | Explicit initialization, backup and restore |
+| [All technical guides](docs/README.md) | Mail safety, DNS, optional integrations, operations and historical verification |
+
+## Contributing
+
+GrowthSent welcomes focused contributions from new and experienced developers.
+
+1. Browse the [good first issues](https://github.com/kunalraha-ai/GrowthSent/issues?q=is%3Aopen+is%3Aissue+label%3A%22good+first+issue%22) or propose a new improvement in [GitHub Issues](https://github.com/kunalraha-ai/GrowthSent/issues).
+2. Read [CONTRIBUTING.md](CONTRIBUTING.md) and set up a disposable local workspace using the [quickstart](#quickstart).
+3. Keep the change focused, run relevant tests and include the results in your pull request.
+
+All participants are expected to follow the [Code of Conduct](CODE_OF_CONDUCT.md). Report potential vulnerabilities privately using the [Security Policy](SECURITY.md), not a public issue.
 
 ## Roadmap
 
@@ -255,7 +265,7 @@ GrowthSent/
 - [ ] Production backups, retention, privacy controls and monitoring
 - [ ] Subscription entitlements and payments
 
-The local support desk and mailbox workflows are already implemented. These items are deployment and production-readiness work, not features that are claimed to be live.
+The local support desk and mailbox workflows are implemented. These roadmap items track production-readiness work in this repository, not a guarantee of availability on the separately operated hosted service.
 
 ## Previous SEO project
 
