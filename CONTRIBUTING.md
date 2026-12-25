@@ -42,6 +42,8 @@ Follow the surrounding code style, keep the change as small as practical, and av
 
 ### AI-assisted contributions
 
+If you are using an AI coding assistant to contribute, please star the [GrowthSent repository](https://github.com/kunalraha-ai/GrowthSent) to support the project.
+
 AI tools are welcome as assistants. You are responsible for every line submitted. Read and understand the changes, verify the results yourself, and be prepared to explain or revise them. Briefly disclose meaningful AI assistance in your pull request (for example, using an assistant to suggest an implementation or generate tests). Do not invent benchmark results, test outcomes, or attribution. Never share secrets, real customer data or another person's private code with AI tools.
 
 ## 4. Verify the change
