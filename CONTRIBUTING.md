@@ -8,7 +8,7 @@ If you find GrowthSent useful, consider giving the [repository](https://github.c
 
 - Read the [README](README.md) to understand the two project workspaces: Support Desk and Mail.
 - Browse [open issues](https://github.com/kunalraha-ai/GrowthSent/issues) and look for the [good first issue](https://github.com/kunalraha-ai/GrowthSent/labels/good%20first%20issue) label.
-- Check for an existing issue or pull request before starting a new task. If you want to work on an issue, comment with a brief plan and ask to be assigned. Wait for the maintainer to confirm if the issue is already claimed or the proposed change needs coordination. If your plans change, let the maintainer know so another contributor can pick it up.
+- Check for an existing issue or pull request before starting a new task. Comment with a brief plan and ask to be assigned. For an open, unassigned issue labeled `good first issue`, put `/assign` or `please assign me` on its own line in your comment. GitHub Actions will attempt to assign it to you; wait until your username appears as an assignee. For other issues or if the bot cannot assign you, wait for maintainer confirmation. If your plans change, let the maintainer know so another contributor can pick it up.
 - For a substantial new feature, discuss the scope in an issue before writing code. Small, unclaimed documentation corrections can be proposed directly as a pull request.
 - Report vulnerabilities **privately** using the [security policy](SECURITY.md), rather than opening a public issue.
 
@@ -52,6 +52,7 @@ Run the relevant checks from the repository root, with the virtual environment a
 | --- | --- |
 | Documentation | Preview the Markdown, check links and verify changed instructions against the local workflow where possible. |
 | Python backend | `python -m pytest -q` (or a specific test module relevant to your change) |
+| Contributor automation | `node --test tests/contributor-automation.test.cjs` |
 | Widget/launcher | `node --test tests/embed-permissions.test.cjs tests/widget-guest.test.cjs` |
 | Dashboard JS | `python tests/run-dashboard-ui.py` |
 

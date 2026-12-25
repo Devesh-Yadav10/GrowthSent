@@ -1,0 +1,73 @@
+name: Assign good first issues
+
+on:
+  issue_comment:
+    types: [created]
+
+permissions: {}
+
+jobs:
+  assign:
+    if: >-
+      github.repository == 'kunalraha-ai/GrowthSent' &&
+      github.run_attempt == 1 &&
+      !github.event.issue.pull_request &&
+      github.event.issue.state == 'open' &&
+      github.event.comment.user.type == 'User'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions:
+      issues: write
+    concurrency:
+      group: growthsent-issue-claim-${{ github.event.issue.number }}
+      queue: max
+      cancel-in-progress: false
+    steps:
+      - name: Assign an explicit request on an available issue
+        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8.0.0
+        with:
+          script: |
+            const { issue, comment, action } = context.payload;
+            const params = { ...context.repo, issue_number: issue?.number };
+            const human = user => user?.type === 'User' &&
+              /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?$/.test(user.login ?? '') &&
+              !/\[bot\]$/i.test(user.login);
+            const request = body => {
+              if (typeof body !== 'string' || /<!--|-->|<(?:pre|code)\b/i.test(body)) return false;
+              let fence = null;
+              return body.split(/\r?\n/).some(line => {
+                const marker = line.match(/^ {0,3}(\x60{3,}|~{3,})/);
+                if (marker) {
+                  if (!fence) fence = marker[1];
+                  else if (marker[1][0] === fence[0] && marker[1].length >= fence.length &&
+                           line.trim() === marker[1]) fence = null;
+                  return false;
+                }
+                if (fence || /^(?: {4}|\t| {0,3}>)/.test(line)) return false;
+                const value = line.trim().replace(/[’]/g, "'")
+                  .replace(/^(?:hi|hey|hello)(?:\s+maintainers?)?[!,.]\s*/i, '');
+                return /^(?:\/(?:assign|claim)|(?:please\s+|(?:can|could|would)\s+you\s+(?:please\s+)?)?assign\s+(?:me(?:\s+(?:to\s+)?(?:this|the)\s+issue)?|(?:this(?:\s+issue)?|the\s+issue|it)\s+to\s+me)(?:\s*,?\s+please)?|(?:can|could|may)\s+i\s+(?:work\s+on|take|claim)\s+(?:this(?:\s+issue)?|the\s+issue)|(?:i(?:'d| would)\s+like|i want)\s+to\s+(?:work\s+on|take|claim)\s+(?:this(?:\s+issue)?|the\s+issue))[.!?]*$/i.test(value);
+              });
+            };
+            const eligible = item => item?.state === 'open' && !item.pull_request &&
+              item.locked === false && Array.isArray(item.assignees) &&
+              item.assignees.length === 0 && Array.isArray(item.labels) &&
+              item.labels.some(label => (typeof label === 'string' ? label : label.name ?? '').toLowerCase() === 'good first issue');
+            if (action !== 'created' || !Number.isInteger(params.issue_number) ||
+                !human(comment?.user) || !request(comment.body) || !eligible(issue)) return;
+            let current;
+            try {
+              current = await github.rest.issues.getComment({ ...context.repo, comment_id: comment.id });
+            } catch (error) {
+              if (error.status === 404) return; // The request was deleted.
+              throw error;
+            }
+            if (!human(current.data.user) || current.data.user.id !== comment.user.id ||
+                current.data.body !== comment.body) return;
+            const assignment = { ...params, assignees: [current.data.user.login] };
+            const latest = await github.rest.issues.get(params);
+            if (!eligible(latest.data)) return;
+            const assigned = await github.rest.issues.addAssignees(assignment);
+            if (!assigned.data.assignees?.some(user => user.id === comment.user.id)) {
+              core.warning('GitHub did not assign the requesting account; maintainers can assign manually.');
+            }
