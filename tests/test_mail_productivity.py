@@ -82,6 +82,35 @@ def test_project_contacts_templates_signatures(setup):
     assert not ok(a.get(base+"/contacts"))["contacts"]
 
 
+def test_contact_search_and_alphabetical_sorting(setup):
+    _,_,a,_,p,_,_=setup
+    base=P+f"/projects/{p}/mail/tools/contacts"
+    synthetic=[
+        {"name":"Zora Lind","email":"zora@northwind.test"},
+        {"name":"Straße Support","email":"desk@berlin-ops.test"},
+        {"name":"alpha Desk","email":"info@NorthWind.TEST"},
+        {"name":"Bram Vance","email":"bram@meridian-lab.test"},
+    ]
+    for entry in synthetic:
+        ok(req(a,"POST",base,entry))
+
+    expected_order=["alpha Desk","Bram Vance","Straße Support","Zora Lind"]
+    for params in ({},{"q":""},{"q":"   "}):
+        found=ok(a.get(base,params=params))["contacts"]
+        assert [c["name"] for c in found]==expected_order
+
+    strasse=ok(a.get(base,params={"q":"  STRASSE  "}))["contacts"]
+    assert [c["name"] for c in strasse]==["Straße Support"]
+
+    domain_hits=ok(a.get(base,params={"q":"NoRtHwInD"}))["contacts"]
+    assert [c["name"] for c in domain_hits]==["alpha Desk","Zora Lind"]
+
+    single_domain=ok(a.get(base,params={"q":"MERIDIAN-LAB.TEST"}))["contacts"]
+    assert [c["name"] for c in single_domain]==["Bram Vance"]
+
+    assert ok(a.get(base,params={"q":"no-such-contact"}))["contacts"]==[]
+
+
 def test_bulk_labels_guard_partial_move_and_purge(setup):
     _,_,a,b,p,p2,mail=setup
     base=P+f"/projects/{p}/mail/tools"
