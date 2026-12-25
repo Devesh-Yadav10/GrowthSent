@@ -190,7 +190,7 @@ def _parse(raw):
         "to": addrs("to"), "cc": addrs("cc"), "reply_to": reply_address(), "sent_at": _header(message.get("date"), 128),
         "message_id": next(iter(ids("message-id")), ""),
         "in_reply_to": next(iter(ids("in-reply-to")), ""), "references": ids("references")[-64:],
-        "text": "\n".join(plain if plain else html_text)[:MAX_TEXT], "html": "",
+        "text": "\n".join(plain if any(part.strip() for part in plain) else html_text)[:MAX_TEXT], "html": "",
         "attachments": attachments,
     }
 
