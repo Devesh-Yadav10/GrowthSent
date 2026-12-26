@@ -71,6 +71,20 @@ class InboundTests(unittest.TestCase):
         self.assertEqual(parsed["text"],"Hi & hello")
         self.assertEqual(parsed["html"],"")
 
+    def test_html_only_table_preview_separates_cells_and_rows(self):
+        store = MemoryStore()
+        message = EmailMessage()
+        message["From"] = "trader@external.test"
+        message.set_content(
+            "<table><tr><th>Name</th><th>Plan</th></tr>"
+            "<tr><td>Ada</td><td> Pro</td></tr></table><p>Thanks</p>",
+            subtype="html",
+        )
+        ingest(store, rcpt_to=["bugs@tenant.test"], envelope_from="",
+               raw=message.as_bytes(policy=policy.SMTP))
+        parsed = store.deliveries[0]["parsed"]
+        self.assertEqual(parsed["text"], "Name Plan\n\nAda Pro\n\nThanks")
+
     def test_blank_plain_alternative_uses_html_preview(self):
         cases = [
             ("empty plain text", "", "<p>Hello from support</p>", "Hello from support"),

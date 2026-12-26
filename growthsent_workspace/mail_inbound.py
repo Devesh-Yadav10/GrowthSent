@@ -32,6 +32,7 @@ _ADDR = re.compile(r"[A-Za-z0-9!#$%&'*+/=?^`_{|}~-]+(?:\.[A-Za-z0-9!#$%&'*+/=?^`
 _ID = re.compile(r"<[^<>\x00-\x20\x7f]{1,250}>")
 _DROP = {"script","style","head","template","iframe","object","svg","noscript"}
 _BLOCK = {"p","br","li","tr","div","blockquote","h1","h2","h3","h4"}
+_CELL = {"td","th"}
 
 
 class InvalidMail(ValueError):
@@ -48,12 +49,18 @@ class _PlainHTML(HTMLParser):
         super().__init__(convert_charrefs=True)
         self.hidden = []
         self.out = []
+        self.cell_separator_pending = False
 
     def handle_starttag(self, tag, attrs):
         if tag in _DROP:
             self.hidden.append(tag)
         if tag in _BLOCK and not self.hidden:
+            self.cell_separator_pending = False
             self.out.append("\n")
+        elif tag in _CELL and not self.hidden:
+            self.cell_separator_pending = bool(
+                self.out and self.out[-1] and not self.out[-1][-1].isspace()
+            )
 
     def handle_endtag(self, tag):
         if self.hidden and self.hidden[-1] == tag:
@@ -63,6 +70,10 @@ class _PlainHTML(HTMLParser):
 
     def handle_data(self, data):
         if not self.hidden:
+            if self.cell_separator_pending and data:
+                if not data[0].isspace():
+                    self.out.append(" ")
+                self.cell_separator_pending = False
             self.out.append(data)
 
 
