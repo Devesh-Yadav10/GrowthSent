@@ -26,7 +26,7 @@ const issue = {number: 50, state: 'open', locked: false, assignees: [], labels: 
 function harness(payload, {comments = [], pulls = [], latest = issue, freshComment = payload.comment, failPulls = false, ignoreAssignment = false} = {}) {
   const calls = { assigned: [], posted: [], warnings: [] };
   const github = { rest: { issues: {
-    listComments: async () => ({data: comments}),
+    listComments: async (params) => ({data: Array.isArray(comments) ? comments : comments[params.issue_number] ?? []}),
     createComment: async input => { calls.posted.push(input); return {data:{}}; },
     getComment: async () => ({data: freshComment}),
     get: async () => ({data: latest}),
@@ -65,25 +65,61 @@ test('assignment skips bot and warns if GitHub refuses', async()=>{
   const b=harness(requestPayload('/assign',{login:'bot[bot]',type:'Bot',id:99}));await b.run(assign);assert.equal(b.calls.assigned.length,0);
   const h=harness(requestPayload('/assign'),{ignoreAssignment:true}); await h.run(assign); assert.equal(h.calls.warnings.length,1);
 });
-const pr = {number:60,user:contributor,author_association:'FIRST_TIME_CONTRIBUTOR',base:{ref:'main'},merged:true,merged_at:'2026-12-25T14:00:00Z'};
+const now = new Date().toISOString();
+const earlier = new Date(Date.now() - 3600000).toISOString();
+const pr = {number:60,user:contributor,author_association:'FIRST_TIME_CONTRIBUTOR',base:{ref:'main'},state:'open',created_at:now,merged_at:null,locked:false};
+const merged = {...pr,state:'closed',merged_at:now};
+const bot = body => ({user:{type:'Bot',login:'github-actions[bot]'},body});
 test('welcome first PR once; no star requirement', async()=>{
-  const h=harness({pull_request:pr},{pulls:[pr]}); await h.run(welcome);
+  const h=harness({}, {pulls:[pr]}); await h.run(welcome);
   assert.equal(h.calls.posted.length,1); assert.match(h.calls.posted[0].body,/first pull request/); assert.match(h.calls.posted[0].body,/never required/);
-  const r=harness({pull_request:pr},{pulls:[pr],comments:[{user:{type:'Bot',login:'github-actions[bot]'},body:h.calls.posted[0].body}]});
+  const r=harness({}, {pulls:[pr],comments:[bot(h.calls.posted[0].body)]});
   await r.run(welcome); assert.equal(r.calls.posted.length,0);
 });
-test('welcome skips returning contributors and owner',async()=>{
-  const h=harness({pull_request:pr},{pulls:[{...pr,number:59},pr]});await h.run(welcome);assert.equal(h.calls.posted.length,0);
-  const k=harness({pull_request:{...pr, user:owner,author_association:'OWNER'}});await k.run(welcome);assert.equal(k.calls.posted.length,0);
+test('welcome skips returning contributors, closed PRs, owner, bots, wrong base and stale PRs',async()=>{
+  const old={...pr,number:59, state:'closed',created_at:earlier};
+  const h=harness({}, {pulls:[old,pr]});await h.run(welcome);assert.equal(h.calls.posted.length,0);
+  for (const candidate of [merged,{...pr,user:owner,author_association:'OWNER'},{...pr,user:{...contributor,type:'Bot'}},{...pr,base:{ref:'dev'}},{...pr,locked:true},{...pr,created_at:'2020-01-01T00:00:00Z'},{...pr,user:{...contributor,login:'bad@name'}}]) {
+    const k=harness({}, {pulls:[candidate]});await k.run(welcome);assert.equal(k.calls.posted.length,0);
+  }
 });
-test('merge message accurate first vs returning, ignores closed-unmerged',async()=>{
-  const h=harness({pull_request:pr},{pulls:[pr]});await h.run(thanks);assert.match(h.calls.posted[0].body,/first GrowthSent PR has been merged/);
-  const old={...pr, number:57,merged_at:'2026-12-24T21:00:00Z'};
-  const r=harness({pull_request:pr},{pulls:[old,pr]});await r.run(thanks);assert.match(r.calls.posted[0].body,/Merged! Thanks/);assert.doesNotMatch(r.calls.posted[0].body,/first GrowthSent PR/);
-  const n=harness({pull_request:{...pr,merged:false}});await n.run(thanks);assert.equal(n.calls.posted.length,0);
+test('contributor-supplied marker cannot suppress welcome or thanks',async()=>{
+  for (const [fn,candidate,marker] of [[welcome,pr,'<!-- growthsent:welcome-first-pr:v1 -->'],[thanks,merged,'<!-- growthsent:merged-thank-you:v1 -->']]) {
+    const h=harness({}, {pulls:[candidate],comments:[{user:contributor,body:marker}]});await h.run(fn);assert.equal(h.calls.posted.length,1);
+  }
 });
-test('merge fallback and duplicate prevention',async()=>{
-  const h=harness({pull_request:pr},{failPulls:true});await h.run(thanks);assert.match(h.calls.posted[0].body,/Merged! Thanks/);
-  const r=harness({pull_request:pr},{comments:[{user:{type:'Bot',login:'github-actions[bot]'},body:h.calls.posted[0].body}]});
-  await r.run(thanks);assert.equal(r.calls.posted.length,0);
+test('merge message accurately distinguishes first from returning; ignores closed-unmerged',async()=>{
+  const h=harness({}, {pulls:[merged]});await h.run(thanks);assert.match(h.calls.posted[0].body,/first GrowthSent PR has been merged/);
+  const old={...merged,number:57,merged_at:'2020-01-01T00:00:00Z'};
+  const r=harness({}, {pulls:[old,merged]});await r.run(thanks);assert.equal(r.calls.posted.length,1);assert.match(r.calls.posted[0].body,/Merged! Thanks/);assert.doesNotMatch(r.calls.posted[0].body,/first GrowthSent PR/);
+  const n=harness({}, {pulls:[{...merged,merged_at:null}]});await n.run(thanks);assert.equal(n.calls.posted.length,0);
+});
+test('merge ignores old, locked, nonhuman, wrong-target and internal PRs',async()=>{
+  for(const candidate of [{...merged,merged_at:'2020-01-01T00:00:00Z'},{...merged,locked:true},{...merged,user:{...contributor,type:'Bot'}},{...merged,base:{ref:'dev'}},{...merged,user:owner,author_association:'OWNER'},{...merged,author_association:'MEMBER'}]) {
+    const k=harness({}, {pulls:[candidate]});await k.run(thanks);assert.equal(k.calls.posted.length,0);
+  }
+});
+test('same-second merges only congratulate the first once; closed unmerged is not a previous merge',async()=>{
+  const old={...merged,number:57}, prior={...merged,number:56,merged_at:null};
+  const h=harness({}, {pulls:[prior,old,merged]});await h.run(thanks);
+  assert.equal(h.calls.posted.length,2);assert.match(h.calls.posted[0].body,/first GrowthSent PR/);assert.match(h.calls.posted[1].body,/Merged! Thanks/);
+});
+test('merge backfill, idempotency and separate conversations',async()=>{
+  const another={...merged,number:61,user:{...contributor,id:789,login:'another-dev'}};
+  const h=harness({}, {pulls:[merged,another]});await h.run(thanks);assert.equal(h.calls.posted.length,2);
+  const r=harness({}, {pulls:[merged,another],comments:{60:[bot(h.calls.posted[0].body)],61:[]}});
+  await r.run(thanks);assert.equal(r.calls.posted.length,1);assert.equal(r.calls.posted[0].issue_number,61);
+});
+test('no comments when discovery fails; next scan can retry',async()=>{
+  for(const fn of [welcome,thanks]) {
+    const h=harness({}, {failPulls:true});await assert.rejects(()=>h.run(fn));assert.equal(h.calls.posted.length,0);
+  }
+});
+test('workflows use only trusted main events and metadata-only scripts',()=>{
+  for(const name of ['first-pr-welcome.yml','merged-thanks.yml']){
+    const yaml=fs.readFileSync(path.join(__dirname,'../.github/workflows',name),'utf8');
+    assert.doesNotMatch(yaml,/pull_request_target|actions\/checkout|\srun:/);
+    assert.match(yaml,/schedule:/);assert.match(yaml,/workflow_dispatch:/);assert.match(yaml,/push:/);
+    assert.match(yaml,/github\.ref == 'refs\/heads\/main'/);assert.match(yaml,/pull-requests: write/);
+  }
 });
