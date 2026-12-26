@@ -15,11 +15,11 @@ jobs:
       github.event.issue.state == 'open' &&
       github.event.comment.user.type == 'User'
     runs-on: ubuntu-latest
-    timeout-minutes: 2
+    timeout-minutes: 5
     permissions:
       issues: write
     concurrency:
-      group: growthsent-issue-claim-${{ github.event.issue.number }}
+      group: growthsent-issue-claim-global
       queue: max
       cancel-in-progress: false
     steps:
@@ -54,6 +54,7 @@ jobs:
               item.assignees.length === 0 && Array.isArray(item.labels) &&
               item.labels.some(label => (typeof label === 'string' ? label : label.name ?? '').toLowerCase() === 'good first issue');
             if (action !== 'created' || !Number.isInteger(params.issue_number) ||
+                !Number.isSafeInteger(comment?.user?.id) ||
                 !human(comment?.user) || !request(comment.body) || !eligible(issue)) return;
             let current;
             try {
@@ -67,6 +68,49 @@ jobs:
             const assignment = { ...params, assignees: [current.data.user.login] };
             const latest = await github.rest.issues.get(params);
             if (!eligible(latest.data)) return;
+            // One lifetime beginner slot. Use all states and stable IDs; the event
+            // history catches an assignment even after the issue is closed, unassigned,
+            // or loses its beginner label. Fail closed if either history read fails.
+            const isBeginner = label => (typeof label === 'string' ? label : label?.name ?? '').toLowerCase() === 'good first issue';
+            const repoParams = { ...context.repo, per_page: 100 };
+            const currentBeginnerIssues = await github.paginate(github.rest.issues.listForRepo, {
+              ...repoParams, state: 'all', labels: 'good first issue',
+            });
+            const beginnerNumbers = new Set(currentBeginnerIssues.filter(item => !item.pull_request).map(item => item.number));
+            const events = await github.paginate('GET /repos/{owner}/{repo}/issues/events', repoParams);
+            for (const event of events) {
+              if (!event.issue || event.issue.pull_request) continue;
+              if ((event.event === 'labeled' || event.event === 'unlabeled') && isBeginner(event.label) ||
+                  event.issue.labels?.some(isBeginner)) beginnerNumbers.add(event.issue.number);
+            }
+            const used = currentBeginnerIssues.some(item => !item.pull_request &&
+              item.assignees?.some(user => user.id === comment.user.id)) ||
+              events.some(event => event.event === 'assigned' && !event.issue?.pull_request &&
+                beginnerNumbers.has(event.issue?.number) && event.assignee?.id === comment.user.id);
+            if (used) {
+              // Stable, bot-only marker prevents repeat denial comments on the same issue.
+              const marker = '<!-- growthsent:beginner-slot-used:' + comment.user.id + ' -->';
+              const comments = await github.paginate(github.rest.issues.listComments, { ...params, per_page: 100 });
+              if (!comments.some(item => item.user?.type === 'Bot' &&
+                item.user.login === 'github-actions[bot]' && item.body?.includes(marker))) {
+                const body = [
+                  'Thanks for your interest, @' + current.data.user.login + '!',
+                  '',
+                  'Good first issues are reserved for new contributors. Each contributor can claim one in total, even after it is closed or released.',
+                  '',
+                  'Please explore [other open issues](https://github.com/kunalraha-ai/GrowthSent/issues?q=is%3Aissue+is%3Aopen+-label%3A%22good+first+issue%22) for your next contribution.',
+                  '',
+                  marker,
+                ].join('\n');
+                await github.rest.issues.createComment({ ...params, body });
+              }
+              return;
+            }
+
+            // Recheck after history lookup, since a maintainer may have assigned
+            // or closed this issue while the bot was reading the history.
+            const final = await github.rest.issues.get(params);
+            if (!eligible(final.data)) return;
             const assigned = await github.rest.issues.addAssignees(assignment);
             if (!assigned.data.assignees?.some(user => user.id === comment.user.id)) {
               core.warning('GitHub did not assign the requesting account; maintainers can assign manually.');
