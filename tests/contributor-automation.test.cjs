@@ -23,19 +23,24 @@ const repo = { owner: 'kunalraha-ai', repo: 'GrowthSent' };
 const contributor = {id: 123, login: 'example-dev', type: 'User'};
 const owner = {id: 456, login: repo.owner, type: 'User'};
 const issue = {number: 50, state: 'open', locked: false, assignees: [], labels: [{name: 'good first issue'}]};
-function harness(payload, {comments = [], pulls = [], latest = issue, freshComment = payload.comment, failPulls = false, ignoreAssignment = false} = {}) {
+function harness(payload, {comments = [], pulls = [], latest = issue, freshComment = payload.comment, failPulls = false, ignoreAssignment = false, beginnerIssues = [], issueEvents = [], historyFailure = false, finalIssue = latest} = {}) {
   const calls = { assigned: [], posted: [], warnings: [] };
+  let issueReads = 0;
   const github = { rest: { issues: {
+    listForRepo: async (params) => { assert.equal(params.state, 'all'); assert.equal(params.labels, 'good first issue'); if(historyFailure === true) throw Error('history unavailable'); return {data: beginnerIssues}; },
     listComments: async (params) => ({data: Array.isArray(comments) ? comments : comments[params.issue_number] ?? []}),
     createComment: async input => { calls.posted.push(input); return {data:{}}; },
     getComment: async () => ({data: freshComment}),
-    get: async () => ({data: latest}),
+    get: async () => ({data: ++issueReads === 1 ? latest : finalIssue}),
     addAssignees: async input => {
       calls.assigned.push(input);
       return {data:{assignees: ignoreAssignment ? [] : [contributor]}};
     }
   }, pulls: { list: async () => { if(failPulls) throw Error('mock failure'); return {data: pulls}; }}},
-  paginate: async (method, params) => (await method(params)).data };
+  paginate: async (method, params) => {
+    if (method === 'GET /repos/{owner}/{repo}/issues/events') { if (historyFailure === 'events') throw Error('events unavailable'); return issueEvents; }
+    return (await method(params)).data;
+  } };
   const core = {info(){}, warning(message){calls.warnings.push(message);}, setFailed(message){throw Error(message);}};
   return {calls, run: fn => fn(github,{repo,payload:{...payload, repository:{owner}}},core)};
 }
@@ -122,4 +127,50 @@ test('workflows use only trusted main events and metadata-only scripts',()=>{
     assert.match(yaml,/schedule:/);assert.match(yaml,/workflow_dispatch:/);assert.match(yaml,/push:/);
     assert.match(yaml,/github\.ref == 'refs\/heads\/main'/);assert.match(yaml,/pull-requests: write/);
   }
+});
+
+test('lifetime slot denies a second beginner issue even after closing the first', async () => {
+  for (const state of ['open','closed']) {
+    const h=harness(requestPayload('/assign'),{beginnerIssues:[{...issue,number:12,state,assignees:[contributor]}]});
+    await h.run(assign); assert.equal(h.calls.assigned.length,0); assert.equal(h.calls.posted.length,1);assert.match(h.calls.posted[0].body,/one in total/);
+  }
+});
+test('lifetime slot survives unassignment, label removal and username changes', async () => {
+  const old={...issue,number:12,labels:[],state:'closed'};
+  const history=[{event:'assigned',issue:old,assignee:{...contributor,login:'previous-name'}},{event:'unassigned',issue:old,assignee:contributor},{event:'unlabeled',issue:old,label:{name:'good first issue'}}];
+  const h=harness(requestPayload('/assign'),{issueEvents:history});await h.run(assign);assert.equal(h.calls.assigned.length,0);assert.equal(h.calls.posted.length,1);
+});
+test('release without closing still consumes the slot; another contributor remains eligible', async () => {
+  const old={...issue,number:12};
+  const event={event:'assigned',issue:old,assignee:contributor};
+  const h=harness(requestPayload('/assign'),{beginnerIssues:[old],issueEvents:[event]});await h.run(assign);assert.equal(h.calls.assigned.length,0);
+  const other={...contributor,id:789,login:'second-dev'};
+  const k=harness(requestPayload('/assign',other),{beginnerIssues:[old],issueEvents:[event]});await k.run(assign);assert.equal(k.calls.assigned.length,1);assert.equal(k.calls.assigned[0].assignees[0],other.login);
+});
+test('regular issues and pull requests do not consume a beginner slot',async()=>{
+  const regular={...issue,number:12,labels:[{name:'bug'}]};
+  const prIssue={...issue,number:13,pull_request:{}};
+  const h=harness(requestPayload('/assign'),{beginnerIssues:[{...prIssue,assignees:[contributor]}],issueEvents:[{event:'assigned',issue:regular,assignee:contributor},{event:'assigned',issue:prIssue,assignee:contributor}]});
+  await h.run(assign);assert.equal(h.calls.assigned.length,1);
+});
+test('repeat denial only posts once per contributor and issue',async()=>{
+  const prior={...issue,number:12,assignees:[contributor]};
+  const h=harness(requestPayload('/assign'),{beginnerIssues:[prior]});await h.run(assign);
+  const body=h.calls.posted[0].body;
+  const r=harness(requestPayload('/assign'),{beginnerIssues:[prior],comments:[{user:{type:'Bot',login:'github-actions[bot]'},body}]});await r.run(assign);assert.equal(r.calls.posted.length,0);assert.equal(r.calls.assigned.length,0);
+  const f=harness(requestPayload('/assign'),{beginnerIssues:[prior],comments:[{user:contributor,body}]});await f.run(assign);assert.equal(f.calls.posted.length,1);
+});
+test('fail closed if either historic lookup fails',async()=>{
+  for(const historyFailure of [true,'events']) {
+    const h=harness(requestPayload('/assign'),{historyFailure});await assert.rejects(()=>h.run(assign));assert.equal(h.calls.assigned.length,0);assert.equal(h.calls.posted.length,0);
+  }
+});
+test('recheck the target after historical lookup before assigning',async()=>{
+  const h=harness(requestPayload('/assign'),{finalIssue:{...issue,assignees:[owner]}});
+  await h.run(assign);assert.equal(h.calls.assigned.length,0);
+});
+test('global queued claim concurrency serializes different issues and same-user requests',()=>{
+  const yaml=fs.readFileSync(path.join(__dirname,'../.github/workflows','issue-assignment.yml'),'utf8');
+  assert.match(yaml,/group: growthsent-issue-claim-global/);assert.match(yaml,/queue: max/);assert.match(yaml,/cancel-in-progress: false/);
+  assert.doesNotMatch(yaml,/group:.*event\.issue\.number/);
 });
