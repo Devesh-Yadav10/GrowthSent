@@ -13,6 +13,15 @@ If you find GrowthSent useful, consider giving the [repository](https://github.c
 - For a substantial new feature, discuss the scope in an issue before writing code. Small, unclaimed documentation corrections can be proposed directly as a pull request.
 - Report vulnerabilities **privately** using the [security policy](SECURITY.md), rather than opening a public issue.
 
+## Winter of Code Social (WOCS) 2026
+
+GrowthSent welcomes participants in [Winter of Code Social](https://woc.codesocial.tech). Register using the GitHub account you will contribute with, and indicate your participation in the pull request checklist.
+
+- Browse [WOCS issues](https://github.com/kunalraha-ai/GrowthSent/issues?q=is%3Aissue+is%3Aopen+label%3Awocs); follow the assignment and one-time beginner claim rules above.
+- Link the assigned issue in your PR, disclose meaningful AI assistance, and report verification results honestly.
+- Before merging an eligible PR, a maintainer or mentor confirms the participant's eligibility and applies `wocs` plus exactly one difficulty label: `level 1` (2 points), `level 2` (5 points), or `level 3` (11 points). Difficulty labels on issues are guidance; the final PR level is set by the reviewer.
+- Only qualifying merged PRs can count toward the [WOCS leaderboard](https://woc.codesocial.tech/leaderboard). Keep project questions and collaboration in the official WOCS Discord project forum or GitHub rather than private chats.
+
 ## 2. Set up a local fork
 
 Fork the repository on GitHub, then clone your fork. Replace `YOUR-GITHUB-USERNAME` with your actual username.
