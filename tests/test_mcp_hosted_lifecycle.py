@@ -68,6 +68,38 @@ def test_reversible_if_exact_and_noop_replay(tmp_path,source):
     empty=plan_remove(cfg.repo,cfg.service)
     assert not empty['changed'] and not apply_remove(cfg.repo,cfg.service,empty['fingerprint'])['applied']
 
+@pytest.mark.parametrize('source',[
+    '<!doctype html><HTML><HEAD></HEAD><BODY>Uppercase</BODY></HTML>\n',
+    '<!doctype html><hTmL><HeAd></HeAd><bOdY>Mixed case</bOdY></hTmL>\r\n',
+])
+def test_uppercase_body_entrypoint_install_and_remove_are_byte_exact(tmp_path,source):
+    cfg=settings(tmp_path,'https://www.growthsent.com/p/'+PID)
+    target=cfg.repo/'index.html';original=source.encode()
+    target.write_bytes(original)
+
+    install=plan_install(cfg.repo,cfg.service)
+    assert install['framework']=='static'
+    assert install['changed']
+    assert '</BODY>' in source or '</bOdY>' in source
+    assert apply_install(cfg.repo,cfg.service,install['fingerprint'])['applied']
+
+    removal=plan_remove(cfg.repo,cfg.service)
+    assert removal['operation']=='remove' and removal['changed']
+    assert apply_remove(cfg.repo,cfg.service,removal['fingerprint'])['applied']
+    assert target.read_bytes()==original
+
+@pytest.mark.parametrize('source',[
+    '<html><body>missing close</html>',
+    '<html>missing body</html>',
+    '<html><body>first</body><BODY>second</BODY></html>',
+    '<html></body><body>out of order</html>',
+])
+def test_static_entrypoint_rejects_malformed_or_ambiguous_body(tmp_path,source):
+    cfg=settings(tmp_path,'https://www.growthsent.com/p/'+PID)
+    (cfg.repo/'index.html').write_text(source)
+    with pytest.raises(ValueError):
+        plan_install(cfg.repo,cfg.service)
+
 def test_new_route_refresh_respects_user_changes(tmp_path):
     cfg=settings(tmp_path,'https://www.growthsent.com/p/'+PID); repo=cfg.repo
     (repo/'app').mkdir(); site=repo/'app/layout.tsx'

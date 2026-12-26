@@ -10,10 +10,10 @@ import re
 import secrets
 import stat
 from contextlib import contextmanager
-from html.parser import HTMLParser
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from .html_body import body_bounds
 from .scanner import scan
 
 
@@ -89,42 +89,13 @@ def _read(fd, name):
         return raw.decode("utf-8"), st
 
 
-class _BodyParser(HTMLParser):
-    """Find a document body boundary, ignoring comments, script/style text, and attributes."""
-    def __init__(self, source):
-        super().__init__(convert_charrefs=False)
-        self.lines = [0] + [m.end() for m in re.finditer("\n", source)]
-        self.opened = []
-        self.closed = []
-        self.nested = 0
-
-    def _source_offset(self):
-        row, column = self.getpos()
-        return self.lines[row - 1] + column
-
-    def handle_starttag(self, tag, attrs):
-        if tag in {"template", "svg", "math", "textarea", "title", "noscript"}:
-            self.nested += 1
-        if tag == "body" and not self.nested:
-            self.opened.append(self._source_offset())
-
-    def handle_endtag(self, tag):
-        if tag in {"template", "svg", "math", "textarea", "title", "noscript"}:
-            self.nested = max(0, self.nested - 1)
-        if tag == "body" and not self.nested:
-            self.closed.append(self._source_offset())
-
-
 # Mask comments and JS string literals so an example string is never an install target.
 _JS_TEXT = re.compile(r"""//[^\r\n]*|/\*[\s\S]*?\*/|'(?:\\[\s\S]|[^'\\])*'|"(?:\\[\s\S]|[^"\\])*"|`(?:\\[\s\S]|[^`\\])*`""")
 
 
 def _bounds(source, framework):
     if framework == "static":
-        parser = _BodyParser(source)
-        parser.feed(source)
-        parser.close()
-        opens, closes = parser.opened, parser.closed
+        return body_bounds(source)
     else:
         clean = _JS_TEXT.sub(lambda m: " " * len(m[0]), source)
         def hits(regex):

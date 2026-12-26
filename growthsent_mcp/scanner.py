@@ -13,6 +13,8 @@ import re
 import stat
 from pathlib import Path
 
+from .html_body import body_bounds
+
 _LIMIT_BYTES = 512 * 1024
 _MAX_ENTRIES = 4096
 _MAX_DEPTH = 12
@@ -162,7 +164,12 @@ def scan(root: Path) -> dict:
         raise ScanError("Ambiguous entrypoints: select exactly one supported application.")
     framework, target = choices[0]
     text = _entry_text(root / target)
-    if text.count("</body>") != 1:
+    if framework == "static":
+        try:
+            body_bounds(text)
+        except ValueError as exc:
+            raise ScanError(str(exc)) from exc
+    elif text.count("</body>") != 1:
         raise ScanError("Entrypoint needs exactly one literal </body> for a safe widget insertion.")
     found = _next_routes(root, target.parent) if framework == "next-app" else {}
     active = {"general", "bugs"} | {kind for kind, _ in found.values()}
