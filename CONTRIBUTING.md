@@ -62,7 +62,7 @@ Run the relevant checks from the repository root, with the virtual environment a
 
 | Change | Suggested check |
 | --- | --- |
-| Documentation | Preview the Markdown, check links and verify changed instructions against the local workflow where possible. |
+| Documentation | `python scripts/check_markdown_links.py`, then preview the Markdown and verify changed instructions against the local workflow where possible. |
 | Python backend | `python -m pytest -q` (or a specific test module relevant to your change) |
 | Contributor automation | `node --test tests/contributor-automation.test.cjs` |
 | Widget/launcher | `node --test tests/embed-permissions.test.cjs tests/widget-guest.test.cjs` |

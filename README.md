@@ -216,11 +216,13 @@ Never commit keys, session credentials, connection strings, customer data, or a 
 From the repository root with the virtual environment active:
 
 ```bash
+python scripts/check_markdown_links.py
 python -m pytest -q
 node --test tests/embed-permissions.test.cjs tests/widget-guest.test.cjs
 python tests/run-dashboard-ui.py
 ```
 
+The Markdown link checker runs offline and checks active documentation, README files and contributor guides.
 The test suite uses isolated synthetic data and loopback services. Optional MongoDB, Clerk and AWS adapter tests require their corresponding dependency files. Live service and public-delivery validation are separate from these local checks.
 
 ## Project layout
