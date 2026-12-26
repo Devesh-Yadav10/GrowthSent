@@ -225,9 +225,10 @@ async function saveForm(f){
    if(!active(b,p)||selected!==id||n!==detailRun)return;
    notify('Conversation moved to '+label(target)+'.');await loadList(true)
   }else if(f.id==='reply'){
-   const body=String(fd.get('body')).trim();if(!body)throw new Error('Write a reply before sending.');
+   const imported=data?.source_kind==='email',privateMode=imported||f.dataset.mode==='note';
+   const body=String(fd.get('body')).trim();if(!body)throw new Error(privateMode?'Write an internal note before saving.':'Write a reply before sending.');
    if(!data||data.id!==id)return;
-   const imported=data.source_kind==='email',privateMode=imported||f.dataset.mode==='note', scope=[p,id,privateMode,body].join('\u0000');
+   const scope=[p,id,privateMode,body].join('\u0000');
    if(supportWrite?.scope!==scope)supportWrite={scope,key:crypto.randomUUID()};
    const d=await api(ws(p)+'/threads/'+enc(id)+(imported?'/notes':privateMode?'/private-notes':'/replies'),{method:'POST',headers:{'Idempotency-Key':supportWrite.key},body:{body}}); if(supportWrite?.scope===scope)supportWrite=null;
    if(!active(b,p)||n!==detailRun||selected!==id)return;drafts.delete(draftKey(p,id,privateMode?'note':'reply'));data=d;rows=[d,...rows.filter(t=>t.id!==id)];paintList();paintReader();notify(privateMode?'Internal note saved. No message was sent to the visitor.':'Reply added to the visitor’s private conversation.')
