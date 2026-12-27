@@ -59,6 +59,45 @@ def main():
         launcher=page.get_by_role("button",name="Support",exact=True);launcher.click()
         frame=page.frame_locator("iframe#growthsent-support")
         expect(frame.locator("#space")).to_have_value("billing")
+             # Keep a reference to the original iframe to verify reuse.
+        iframe = page.locator("iframe#growthsent-support")
+        original_iframe = iframe.element_handle()
+
+        # An untouched form should follow SPA navigation.
+        frame.get_by_role("button", name="Close support panel").click()
+        expect(iframe).to_be_hidden()
+
+        page.evaluate("history.pushState({}, '', '/home')")
+        launcher.click()
+
+        expect(iframe).to_be_visible()
+        expect(frame.locator("#space")).to_have_value("general")
+        expect(frame.locator("#name")).to_have_value("")
+        expect(frame.locator("#subject")).to_have_value("")
+        expect(frame.locator("#body")).to_have_value("")
+        assert iframe.evaluate("(node, original) => node === original", original_iframe)
+
+        # An edited draft should survive subsequent SPA navigation.
+        frame.locator("#space").select_option("general")
+        frame.locator("#name").fill("Synthetic visitor")
+        frame.locator("#subject").fill("Browser check")
+        frame.locator("#body").fill("This is a synthetic support ticket.")
+
+        frame.get_by_role("button", name="Close support panel").click()
+        expect(iframe).to_be_hidden()
+
+        page.evaluate("history.pushState({}, '', '/billing/settings')")
+        launcher.click()
+
+        expect(iframe).to_be_visible()
+        expect(frame.locator("#space")).to_have_value("general")
+        expect(frame.locator("#name")).to_have_value("Synthetic visitor")
+        expect(frame.locator("#subject")).to_have_value("Browser check")
+        expect(frame.locator("#body")).to_have_value(
+            "This is a synthetic support ticket."
+        )
+        expect(iframe).to_have_count(1)
+        assert iframe.evaluate("(node, original) => node === original", original_iframe)
         assert page.locator("[data-growthsent-launcher]").evaluate("n=>getComputedStyle(n).position")=="fixed"
         frame.get_by_label("Your name or alias").fill("Synthetic visitor")
         frame.get_by_label("Subject").fill("Browser check")
@@ -66,7 +105,7 @@ def main():
         frame.get_by_role("button",name="Send message",exact=True).click()
         expect(frame.get_by_text("Message sent.",exact=False)).to_be_visible()
         row=owner.get(spaces).json()["threads"][0];tid=row["id"]; owner_url=spaces+"/"+tid
-        assert row["space"]=="billing"
+        assert row["space"]=="general"
         owner.post(owner_url+"/private-notes",json={"body":"Confidential test note"}).raise_for_status()
         owner.post(owner_url+"/replies",json={"body":"Founder public response"}).raise_for_status()
         frame.get_by_role("button",name="Check for replies").click()
@@ -94,5 +133,5 @@ def main():
         frame.get_by_role("button",name="Close support panel").click()
         expect(page.get_by_role("button",name="Support",exact=True)).to_be_visible()
         assert not page_errors, page_errors
-        print("PASS real Chromium 390x844: strict-CSP cross-origin launcher, contextual intake, owner reply, hidden notes, one-time full page, visitor reply, close/reopen and revoked-link recovery.")
+        print("PASS real Chromium 390x844: strict-CSP cross-origin launcher, SPA navigation, clean-form context updates, draft preservation, iframe reuse, contextual intake, owner reply, hidden notes, one-time full page, visitor reply, close/reopen and revoked-link recovery.")
 if __name__=="__main__": main()

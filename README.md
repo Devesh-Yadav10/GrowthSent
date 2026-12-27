@@ -223,7 +223,7 @@ python tests/run-dashboard-ui.py
 ```
 
 The Markdown link checker runs offline and checks active documentation, README files and contributor guides.
-The test suite uses isolated synthetic data and loopback services. Optional MongoDB, Clerk and AWS adapter tests require their corresponding dependency files. Live service and public-delivery validation are separate from these local checks.
+The test suite uses isolated synthetic data and loopback services. Optional MongoDB, Clerk and AWS adapter tests require their corresponding dependency files. Live service and public-delivery validation are separate from these local checks. GitHub Actions runs the Python and Node test checks and dashboard UI validation on every pull request to `main`.
 
 ## Project layout
 

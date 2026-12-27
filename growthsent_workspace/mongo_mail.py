@@ -313,7 +313,7 @@ class MongoMailStore:
     def _listing(self,query,sign,limit,offset):
         return list(self.db.mail_items.find(query,{"text":0,"_id":0,"attachments":0,"raw_size":0}).sort(
             [("created_at",sign),("id",sign)]).skip(offset).limit(limit))
-    def list_messages(self,project,mailbox=None,folder="inbox",q="",limit=50,offset=0,thread_id=None,*,sender=None,subject=None,after=None,before=None,has_attachments=None):
+    def list_messages(self,project,mailbox=None,folder="inbox",q="",limit=50,offset=0,thread_id=None,*,sender=None,subject=None,after=None,before=None,has_attachments=None,unread=None,starred=None):
         _page(limit,offset);query={"project_id":project}
         if mailbox:query["mailbox"]=m._address(mailbox)
         if folder is not None:
@@ -326,6 +326,10 @@ class MongoMailStore:
             if before:query["created_at"]["$lt"]=m._field(before,64)
         if has_attachments is not None:
             query["attachments.0"]={"$exists":bool(m._bool(has_attachments))}
+        if unread is not None:
+            query["is_read"]=not bool(m._bool(unread))
+        if starred is not None:
+            query["starred"]=bool(m._bool(starred))
         if self.storage.search_mode == "atlas" and any((q,sender,subject)):
             from .atlas_search import ranked_mail
             # The API's validated project and mailbox IDs remain server-controlled.
