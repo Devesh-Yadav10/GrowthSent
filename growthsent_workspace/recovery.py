@@ -225,16 +225,196 @@ def enable_reconciled_dispatch(root):
             db.execute("UPDATE gs_dispatch SET paused=0 WHERE singleton=1")
 
 def main(argv=None):
-    p=argparse.ArgumentParser(description=__doc__)
-    cmds=p.add_subparsers(dest="cmd",required=True)
-    for name in ("init","check","verify","backup","restore","migrate-legacy","enable-reviewed-dispatch"):
-        cmd=cmds.add_parser(name)
-        cmd.add_argument("source",type=Path)
-        if name in ("backup","restore","migrate-legacy"): cmd.add_argument("destination",type=Path)
+    writers = (
+        "the GrowthSent application, standalone support server, SMTP receiver, "
+        "workers, operator scripts and other writers"
+    )
+    p = argparse.ArgumentParser(
+        description=(
+            "Offline recovery for a local GrowthSent workspace.\n\n"
+            "A live workspace is the directory used by the GrowthSent application.\n"
+            "A backup snapshot is the separate directory created by the backup command.\n\n"
+            "Stop the GrowthSent application, standalone support server, SMTP receiver,\n"
+            "workers, operator scripts and other writers before running check, backup,\n"
+            "migrate-legacy or enable-reviewed-dispatch. The backup and migrate-legacy\n"
+            "commands also require the --offline acknowledgement. Verify reads a\n"
+            "backup snapshot without stopping a live workspace. Restore reads a backup\n"
+            "snapshot and writes a new live workspace."
+        ),
+        epilog=(
+            "Path guide:\n"
+            "  WORKSPACE           Empty or nonexistent directory used for init.\n"
+            "  LIVE_WORKSPACE      Existing managed workspace used by the application.\n"
+            "  LEGACY_WORKSPACE    Existing unstamped legacy workspace used by\n"
+            "                      migrate-legacy.\n"
+            "  BACKUP              Existing backup snapshot containing manifest.json.\n"
+            "  BACKUP_DESTINATION  New directory outside LIVE_WORKSPACE. Its parent\n"
+            "                      directory must already exist.\n"
+            "  RESTORED_WORKSPACE  For restore, a new directory outside BACKUP; it must\n"
+            "                      not already exist and its parent must already exist.\n"
+            "                      For enable-reviewed-dispatch, an existing workspace\n"
+            "                      created by restore or migrate-legacy.\n"
+            "  NEW_WORKSPACE       New directory outside LEGACY_WORKSPACE; it must not\n"
+            "                      already exist and its parent must already exist.\n\n"
+            "See docs/operations/RECOVERY.md for the complete offline procedure."
+        ),
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    cmds = p.add_subparsers(dest="cmd", required=True, title="commands")
+    command_help = {
+        "init": {
+            "summary": "create a new live workspace",
+            "description": (
+                "Create a new live GrowthSent workspace. WORKSPACE is the directory "
+                "to initialize, not an existing backup snapshot. Use an empty or "
+                "nonexistent directory. Never use init as a repair tool."
+            ),
+            "source_metavar": "WORKSPACE",
+            "source_help": (
+                "Empty or nonexistent directory to initialize as a new live workspace."
+            ),
+        },
+        "check": {
+            "summary": "check an existing live workspace",
+            "description": (
+                "Check an existing managed live workspace, not a backup snapshot. "
+                "LIVE_WORKSPACE is the data directory used by the GrowthSent "
+                f"application. Stop {writers} before running this command; it needs "
+                "the exclusive workspace lease."
+            ),
+            "source_metavar": "LIVE_WORKSPACE",
+            "source_help": "Existing live workspace directory to check.",
+        },
+        "verify": {
+            "summary": "verify an offline backup snapshot",
+            "description": (
+                "Verify an offline backup snapshot, not a live workspace. BACKUP is "
+                "the directory created by backup and must contain manifest.json. "
+                "This is a read-only check of the manifest, inventory, database "
+                "integrity and checksums. No live workspace needs to be stopped; "
+                "keep the snapshot unchanged while it is being checked."
+            ),
+            "source_metavar": "BACKUP",
+            "source_help": "Existing backup snapshot directory to verify.",
+        },
+        "backup": {
+            "summary": "back up a live workspace to a new snapshot",
+            "description": (
+                "Create a backup snapshot from an existing live managed workspace, "
+                "not a backup snapshot. LIVE_WORKSPACE is the data directory used by "
+                "the GrowthSent application. BACKUP_DESTINATION must be a new, "
+                "nonexistent directory outside LIVE_WORKSPACE; its parent directory "
+                f"must already exist. Stop {writers} first. The --offline flag "
+                "records your acknowledgement; it does not stop processes "
+                "automatically."
+            ),
+            "source_metavar": "LIVE_WORKSPACE",
+            "source_help": "Existing live workspace to back up, not a backup snapshot.",
+            "destination_metavar": "BACKUP_DESTINATION",
+            "destination_help": (
+                "New backup directory outside LIVE_WORKSPACE; it must not already "
+                "exist and its parent directory must already exist."
+            ),
+        },
+        "restore": {
+            "summary": "restore a backup snapshot into a new workspace",
+            "description": (
+                "Restore from an existing offline backup snapshot into a new live "
+                "workspace. BACKUP is the snapshot created by backup, not a live "
+                "workspace. RESTORED_WORKSPACE must be a new, nonexistent directory "
+                "outside BACKUP; its parent directory must already exist. Restore "
+                "never overwrites an existing workspace or starts services. Keep "
+                "services for the restored workspace stopped until it has been "
+                "checked. Outbound dispatch starts paused."
+            ),
+            "source_metavar": "BACKUP",
+            "source_help": "Existing backup snapshot to restore, not a live workspace.",
+            "destination_metavar": "RESTORED_WORKSPACE",
+            "destination_help": (
+                "New live workspace directory outside BACKUP; it must not already "
+                "exist and its parent directory must already exist."
+            ),
+        },
+        "migrate-legacy": {
+            "summary": "copy an old unstamped workspace into a new workspace",
+            "description": (
+                "Copy an old unstamped pre-identity legacy workspace into a new "
+                "managed workspace. LEGACY_WORKSPACE is the old source directory; "
+                "NEW_WORKSPACE must be a new, nonexistent directory outside "
+                "LEGACY_WORKSPACE and its parent directory must already exist. The "
+                f"source remains unchanged. Stop {writers} first. The --offline flag "
+                "records your acknowledgement; it does not stop processes "
+                "automatically."
+            ),
+            "source_metavar": "LEGACY_WORKSPACE",
+            "source_help": (
+                "Existing unstamped legacy workspace without the current identity "
+                "marker."
+            ),
+            "destination_metavar": "NEW_WORKSPACE",
+            "destination_help": (
+                "New managed workspace directory outside LEGACY_WORKSPACE; it must "
+                "not already exist and its parent directory must already exist."
+            ),
+        },
+        "enable-reviewed-dispatch": {
+            "summary": "enable dispatch after manual queue reconciliation",
+            "description": (
+                "Enable outbound dispatch on a restored live workspace after manual "
+                "queue reconciliation. RESTORED_WORKSPACE is an existing managed "
+                "workspace created by restore or migrate-legacy, not the backup "
+                f"snapshot. Stop {writers} on the restored workspace first. The "
+                "--after-manual-reconciliation flag only confirms your manual review; "
+                "this command does not reconcile the queue or replay unresolved "
+                "messages and refuses if unresolved jobs remain."
+            ),
+            "source_metavar": "RESTORED_WORKSPACE",
+            "source_help": (
+                "Existing restored or migrated live workspace whose queue was "
+                "manually reviewed."
+            ),
+        },
+    }
+    for name, details in command_help.items():
+        cmd = cmds.add_parser(
+            name,
+            help=details["summary"],
+            description=details["description"],
+        )
+        cmd.add_argument(
+            "source",
+            type=Path,
+            metavar=details["source_metavar"],
+            help=details["source_help"],
+        )
+        if "destination_metavar" in details:
+            cmd.add_argument(
+                "destination",
+                type=Path,
+                metavar=details["destination_metavar"],
+                help=details["destination_help"],
+            )
         if name=="enable-reviewed-dispatch":
-            cmd.add_argument("--after-manual-reconciliation",action="store_true",required=True)
+            cmd.add_argument(
+                "--after-manual-reconciliation",
+                action="store_true",
+                required=True,
+                help=(
+                    "Confirm the restored queue has been manually reviewed and "
+                    "reconciled. This flag does not reconcile the queue or replay "
+                    "unresolved messages."
+                ),
+            )
         if name in ("backup","migrate-legacy"):
-            cmd.add_argument("--offline",action="store_true",required=True,help="confirm all writers including external scripts are stopped")
+            cmd.add_argument(
+                "--offline",
+                action="store_true",
+                required=True,
+                help=(
+                    f"Confirm {writers} are stopped. This flag is only an operator "
+                    "acknowledgement; it does not stop processes automatically."
+                ),
+            )
     a=p.parse_args(argv)
     try:
         if a.cmd=="init": initialize(a.source)

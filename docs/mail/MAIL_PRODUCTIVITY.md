@@ -11,6 +11,8 @@ The prefix is `/api/workspace/projects/{project_id}/mail/tools`. All operations 
 | Path | Method(s) | Input / behavior |
 |---|---|---|
 | /contacts | GET, POST | Search with optional literal case-insensitive `?q=`; add `{name,email}`. |
+| /contacts/preview | POST | Send `{"text":"name,email\nLee,lee@example.test"}` (UTF-8, up to 64 KiB and 100 data rows). Returns ordered `rows` marked `ready`, `invalid`, `duplicate` or `limit` without saving. |
+| /contacts/import | POST | Send `{"confirm":true,"contacts":[{"name":"Lee","email":"lee@example.test"}]}` for reviewed rows only. Rechecks duplicates and capacity at save time. Returns each row's outcome (`added` or a skip reason). No overwrites or mail delivery. |
 | /contacts/{id} | PUT, DELETE | Replace name/email or remove. |
 | /signatures | GET, PUT, DELETE | List, upsert `{address,text}`, or delete `{address}`. |
 | /templates | GET, POST | List or add `{name,subject,body}`. |

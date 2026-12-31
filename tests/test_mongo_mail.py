@@ -58,6 +58,12 @@ def test_http_owner_mail_journey(native,tmp_path):
         assert s.get_attachment(p,mid,0)["data"]==b"x"*(CHUNK+7)
         assert s.list_messages(p,sender="TESTER",subject="[Q1]",has_attachments=True)[0]["id"]==mid
         assert s.list_messages(p,subject="literal.*") == []
+        assert [m["id"] for m in s.list_messages(p,unread=True,starred=False)]==[mid]
+        assert s.list_messages(p,unread=False)==[] and s.list_messages(p,starred=True)==[]
+        s.update_message(p,mid,is_read=True,starred=True)
+        assert [m["id"] for m in s.list_messages(p,unread=False,starred=True)]==[mid]
+        assert s.list_messages(p,unread=True)==[] and s.list_messages(b,unread=False,starred=True)==[]
+        s.update_message(p,mid,is_read=False,starred=False)
         assert foreign.get(base+"/messages/"+mid).status_code in (403,404)
         with pytest.raises(KeyError):s.get_attachment(b,mid,0)
         drafted=client.post(base+"/drafts",json={"mailbox":A,"from_address":B,"to":["Receiver@example.test"],"body":"Reply",

@@ -16,7 +16,7 @@ def boundary(d):
 @router.get("/search")
 def search(folder: Folder = "all", mailbox: Address | None = None, q: Term = None,
            sender:Term=None, subject:Term=None, after:date | None=None,before:date | None=None,
-           has_attachments:bool | None=None,
+           has_attachments:bool | None=None,unread:bool | None=None,starred:bool | None=None,
            limit:Annotated[int,Query(ge=1,le=100)]=50, offset:Annotated[int,Query(ge=0,le=2**31-1)]=0,
            ctx=Depends(mail_context)):
     if after and before and after>=before:
@@ -25,4 +25,5 @@ def search(folder: Folder = "all", mailbox: Address | None = None, q: Term = Non
     with mail_errors():
         return {"messages":store.list_messages(pid,mailbox=mailbox,folder=None if folder=="all" else folder,
              q=q or "",limit=limit,offset=offset,sender=sender,subject=subject,
-             after=boundary(after),before=boundary(before),has_attachments=has_attachments)}
+             after=boundary(after),before=boundary(before),has_attachments=has_attachments,
+             unread=unread,starred=starred)}

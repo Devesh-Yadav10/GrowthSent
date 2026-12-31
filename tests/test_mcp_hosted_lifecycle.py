@@ -42,6 +42,49 @@ def test_hosted_dns_names_require_scoped_project_and_exact_host(tmp_path):
     for origin in (APP+'/',APP+'/path','http://localhost:3000'):
         with pytest.raises(ValueError):settings(tmp_path,url,origin)
 
+
+def test_next_mixed_static_group_and_ignored_dynamic_routes(tmp_path):
+    from growthsent_mcp.scanner import scan
+
+    repo = tmp_path / 'next_mixed'
+    (repo / 'app').mkdir(parents=True)
+    (repo / 'app/layout.tsx').write_text('export default function Root({children}) { return <html><body>{children}</body></html> }')
+    # Static route + nested route group route (included)
+    for rel in (
+        'app/bugs/page.tsx',
+        'app/(marketing)/billing/page.tsx',
+        'app/settings/privacy/page.tsx',
+    ):
+        p = repo / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text('export default function Page(){}')
+    # Dynamic, catch-all, private, parallel, and API segments (ignored)
+    for rel in (
+        'app/[tenant]/billing/page.tsx',
+        'app/[...slug]/page.tsx',
+        'app/_internal/bugs/page.tsx',
+        'app/@modal/privacy/page.tsx',
+        'app/api/billing/page.tsx',
+    ):
+        p = repo / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text('export default function Ignored(){}')
+
+    first = scan(repo)
+    second = scan(repo)
+    assert first == second
+    assert first['framework'] == 'next-app'
+    assert first['spaces'] == ['general', 'bugs', 'billing', 'privacy']
+    assert first['rules'] == [
+        {'prefix': '/settings/privacy', 'space': 'privacy'},
+        {'prefix': '/billing', 'space': 'billing'},
+        {'prefix': '/bugs', 'space': 'bugs'},
+        {'prefix': '/', 'space': 'general'},
+    ]
+    evidence = set(first['evidence'])
+    assert 'app/(marketing)/billing/page.tsx' in evidence
+    assert all('[tenant]' not in e and '[...slug]' not in e and '_internal' not in e and '@modal' not in e and '/api/' not in e for e in evidence)
+
 def test_only_exact_hosted_fallback_can_be_approved(tmp_path,monkeypatch):
     url='https://www.growthsent.com/p/'+PID;cfg=settings(tmp_path,url)
     data={'project':PID,'app_origin':APP,'support_origin':None,'support_page_url':url+'/full/'}
@@ -97,6 +140,69 @@ def test_cli_reports_browser_challenge_without_replaying_request(tmp_path,monkey
     with pytest.raises(ValueError,match='browser challenge'):cli.verified_support_origin(cfg,'overlay')
     assert calls==[('GET','/p/'+PID+'/install-options')]
 
+HTML=(200,b'<html></html>',{'content-type':'text/html','content-security-policy':'frame-ancestors '+APP})
+ASSETS={'embed.js':(200,b'/* launcher.css */',{'content-type':'text/javascript'}),'widget':HTML,'full/':HTML,
+        'launcher.css':(200,b'a{}',{'content-type':'text/css'})}
+
+@pytest.fixture
+def verify_cli(tmp_path,monkeypatch,capsys):
+    """Run the real CLI, stubbing only the plan and the asset responses."""
+    cfg=settings(tmp_path,'https://www.growthsent.com/p/'+PID)
+    def run(*flags,mode='overlay',changed=False,assets=None,plan_error=None):
+        def plan(*args):
+            if plan_error:raise plan_error
+            return {'changed':changed,'target':'index.html',
+                    'support_origin':cfg.service+'/full/' if mode=='overlay_and_page' else None}
+        def request(_cfg,method,path,**kwargs):
+            answer=(ASSETS|(assets or {}))[path.removeprefix('/p/'+PID+'/')]
+            if isinstance(answer,Exception):raise answer
+            return answer
+        monkeypatch.setattr(cli,'choose_plan',plan);monkeypatch.setattr(cli,'_request',request)
+        code=cli.main(['--repo',str(cfg.repo),'--data-home',str(tmp_path/'private'),'--app-origin',APP,
+                       '--service-origin',cfg.service,'verify','--mode',mode,*flags])
+        printed=capsys.readouterr()
+        return code,printed.out,printed.err
+    run.cfg=cfg
+    return run
+
+@pytest.mark.parametrize('case,failed',[
+    ({},set()),
+    ({'mode':'overlay_and_page'},set()),
+    ({'changed':True},set()),
+    ({'assets':{'embed.js':(503,b'unavailable',{'content-type':'text/javascript'})}},{'embed.js'}),
+    ({'assets':{'launcher.css':(200,b'a{}',{'content-type':'text/html'})}},{'launcher.css'}),
+    ({'assets':{'embed.js':(200,b'',{'content-type':'text/javascript'})}},{'embed.js'}),
+    ({'assets':{'widget':(200,b'<html></html>',{'content-type':'text/html',
+        'content-security-policy':'frame-ancestors https://other.example.test'})}},{'widget'}),
+    ({'assets':{'widget':ValueError('synthetic outage')}},{'widget'}),
+    ({'mode':'overlay_and_page','assets':{'full/':(404,b'missing',{'content-type':'text/html'})}},{'full/'}),
+],ids=['ready-overlay','ready-full-page','source-mismatch','http-status','content-type','empty-body',
+       'frame-ancestors','request-error','full-page-asset'])
+def test_verify_check_changes_only_the_exit_status(verify_cli,case,failed):
+    ready=not case.get('changed') and not failed
+    code,output,error=verify_cli(**case)
+    assert (code,error)==(0,'')
+    assert verify_cli('--check',**case)==(0 if ready else 1,output,'')
+    result=json.loads(output)
+    assert result['ready_for_site_test'] is ready
+    assert {name for name,ok in result['asset_checks'].items() if not ok}==failed
+    # The stubs from the last run are still active: the CLI prints this exact result.
+    expected=cli.verify_install(verify_cli.cfg,case.get('mode','overlay'))
+    assert output==json.dumps(expected,indent=2,ensure_ascii=False)+'\n'
+
+@pytest.mark.parametrize('flags',[(),('--check',)])
+def test_verify_operational_error_has_no_json(verify_cli,flags):
+    assert verify_cli(*flags,plan_error=ValueError('synthetic failure'))==(1,'','GrowthSent: synthetic failure\n')
+
+@pytest.mark.parametrize('command',[
+    ['scan'],['prepare'],['serve'],['owner-token'],['save-grant'],['plan-remove'],['plan'],['mcp'],
+    ['apply','fingerprint','--mode','overlay','--confirm'],['remove','fingerprint','--confirm'],
+],ids=lambda command:command[0])
+def test_check_is_rejected_by_other_commands(tmp_path,capsys,command):
+    with pytest.raises(SystemExit) as stopped:cli.main(['--repo',str(tmp_path),*command,'--check'])
+    assert stopped.value.code==2
+    assert 'unrecognized arguments: --check' in capsys.readouterr().err
+
 def test_stdio_tls_authenticated_dash_grant_install_verify_remove(tmp_path):
     if not shutil.which('openssl'):pytest.skip('OpenSSL test certificate generator unavailable')
     cert,key=tmp_path/'cert.pem',tmp_path/'key.pem'
@@ -140,6 +246,12 @@ def test_stdio_tls_authenticated_dash_grant_install_verify_remove(tmp_path):
                         if r.isError:pytest.fail('Unexpected MCP failure: '+str(r.content))
                         return r.structuredContent
                     assert (await call('plan_widget_install'))['status']=='choice_required'
+                    tools={tool.name:tool for tool in (await session.list_tools()).tools}
+                    schema=tools['verify_widget_install'].inputSchema
+                    assert set(schema['properties'])=={'mode'} and schema['required']==['mode']
+                    unready=await call('verify_widget_install',mode='overlay')
+                    assert not unready['ready_for_site_test'] and not unready['source_matches']
+                    assert all(unready['asset_checks'].values())
                     p=await call('plan_widget_install',mode='overlay')
                     issued=dashboard.post('/api/workspace/projects/'+project+'/install-approvals',
                         json={'mode':'overlay','fingerprint':p['fingerprint']})

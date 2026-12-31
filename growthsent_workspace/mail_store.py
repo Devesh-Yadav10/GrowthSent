@@ -381,7 +381,7 @@ class MailStore:
             row=db.execute("SELECT a.filename,a.content_type,a.data FROM mail_attachments a JOIN mail_messages m ON a.message=m.id WHERE m.project_id=? AND m.id=? AND a.part=?",(project,id,index)).fetchone()
             if not row: raise KeyError("Attachment not found")
             return dict(row)
-    def list_messages(self,project,mailbox=None,folder="inbox",q="",limit=50,offset=0,thread_id=None,*,sender=None,subject=None,after=None,before=None,has_attachments=None):
+    def list_messages(self,project,mailbox=None,folder="inbox",q="",limit=50,offset=0,thread_id=None,*,sender=None,subject=None,after=None,before=None,has_attachments=None,unread=None,starred=None):
         where=["project_id=?"]; args=[project]
         if mailbox: where.append("mailbox=?"); args.append(_address(mailbox))
         if folder is not None:
@@ -404,6 +404,10 @@ class MailStore:
             _bool(has_attachments)
             exists="EXISTS (SELECT 1 FROM mail_attachments a WHERE a.message=mail_messages.id)"
             where.append(exists if has_attachments else "NOT "+exists)
+        if unread is not None:
+            where.append("is_read=?"); args.append(0 if _bool(unread) else 1)
+        if starred is not None:
+            where.append("starred=?"); args.append(_bool(starred))
         if not 1<=limit<=200 or offset<0: raise ValueError("Invalid pagination")
         with self._db() as db:
             return [self._view(r) for r in db.execute("SELECT "+self._COLUMNS+",substr(body,1,160) AS preview FROM mail_messages WHERE "+" AND ".join(where)+" ORDER BY created_at DESC,id DESC LIMIT ? OFFSET ?",(*args,limit,offset))]

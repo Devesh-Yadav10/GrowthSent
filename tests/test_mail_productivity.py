@@ -5,7 +5,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from growthsent_workspace.main import create_app
-from growthsent_workspace.mail_productivity import ProductivityStore, migrate_sqlite
+from growthsent_workspace.mail_productivity import LIMITS,ProductivityStore, migrate_sqlite
 from growthsent_workspace.mail_productivity_api import configure_productivity
 from growthsent_workspace.storage import initialize
 
@@ -48,6 +48,50 @@ def setup(tmp_path):
         mail.create_mailbox(p,BOX)
         mail.create_alias(p,ALIAS,BOX)
         yield tmp_path,app,a,b,p,p2,mail
+
+
+def test_csv_preview_and_confirm(setup, monkeypatch):
+    _, app, a, b, p, p2, _ = setup
+    path = P + f"/projects/{p}/mail/tools/contacts"
+    existing = {"name": "Original", "email": "a@fixture.test"}
+    ok(req(a, "POST", path, existing))
+    body = {"text": '\ufeffemail,name\r\na@Fixture.TEST,Other\r\nA@fixture.test,"Zoë, QA"\r\n'
+                    'A@fixture.test,Repeat\r\nbad,Invalid\r\nwrong\r\nb@fixture.test,B\r\nc@fixture.test,C'}
+    assert req(b, "POST", path + "/preview", body).status_code == 404
+    rows = ok(req(a, "POST", path + "/preview", body))["rows"]
+    assert [r["status"] for r in rows] == [
+        "duplicate", "ready", "duplicate", "invalid", "invalid", "ready", "ready"]
+    assert rows[1]["name"] == "Zoë, QA"
+    assert len(ok(a.get(path))["contacts"]) == 1
+    batch = {"contacts": [{"name": r["name"], "email": r["email"]}
+                          for r in rows if r["status"] == "ready"]}
+    assert req(a, "POST", path + "/import", batch).status_code == 422
+    batch["confirm"] = False
+    assert req(a, "POST", path + "/import", batch).status_code == 422
+    batch["confirm"] = True
+    assert req(b, "POST", path + "/import", batch).status_code == 404
+    # Another editor saves one of the proposed addresses before confirmation.
+    ok(req(a, "POST", path, {"name": "Concurrent", "email": "b@fixture.test"}))
+    monkeypatch.setitem(LIMITS, "contacts", 3)
+    result = ok(req(a, "POST", path + "/import", batch))
+    assert [r["status"] for r in result["rows"]] == ["added", "duplicate", "limit"]
+    assert [r["status"] for r in ok(req(a, "POST", path + "/import", batch))["rows"]] == [
+        "duplicate", "duplicate", "limit"]
+    assert {r["name"] for r in ok(a.get(path))["contacts"]} == {"Original", "Concurrent", "Zoë, QA"}
+    assert not ok(b.get(P + f"/projects/{p2}/mail/tools/contacts"))["contacts"]
+
+
+def test_contact_csv_bounds_and_validation(setup):
+    _, _, a, _, p, _, _ = setup
+    path = P + f"/projects/{p}/mail/tools/contacts"
+    for text in ["email,name", "name,name\na,b", 'name,email\n"unfinished',
+                 "name,email\n" + "a,a@b.test\n" * 101, "name,email\n" + "é" * 33000]:
+        assert req(a, "POST", path + "/preview", {"text": text}).status_code == 422
+    result = ok(req(a, "POST", path + "/import", {
+        "confirm": True, "contacts": [{"name": " ", "email": "bad@fixture.test"},
+                                       {"name": "A", "email": "broken"}]}))
+    assert [r["status"] for r in result["rows"]] == ["invalid", "invalid"]
+    assert not ok(a.get(path))["contacts"]
 
 
 def test_project_contacts_templates_signatures(setup):
@@ -110,6 +154,47 @@ def test_contact_search_and_alphabetical_sorting(setup):
 
     assert ok(a.get(base,params={"q":"no-such-contact"}))["contacts"]==[]
 
+@pytest.mark.parametrize("kind,extra",[
+    ("contacts",{"email":"{}@example.test"}),
+    ("templates",{"subject":"Synthetic","body":"Synthetic body"}),
+    ("labels",{}),
+])
+def test_organizer_item_limits(setup,monkeypatch,kind,extra):
+    _,_,a,b,p,p2,_=setup
+    # monkeypatch restores the real limit after the test, even if it fails.
+    monkeypatch.setitem(LIMITS,kind,2)
+    base=P+f"/projects/{p}/mail/tools/{kind}"
+    other=P+f"/projects/{p2}/mail/tools/{kind}"
+
+    def item(name):
+        return {"name":name,**{k:v.format(name) for k,v in extra.items()}}
+
+    def add(client,url,name):
+        return ok(req(client,"POST",url,item(name)))[kind[:-1]]
+
+    def listed():
+        return ok(a.get(base))[kind]
+
+    first,second=add(a,base,"first"),add(a,base,"second")
+    assert listed()==[first,second]
+
+    assert req(a,"POST",base,item("third")).status_code==409
+    assert listed()==[first,second]
+
+    edited=ok(req(a,"PUT",base+"/"+first["id"],item("edited")))[kind[:-1]]
+    assert edited["id"]==first["id"] and edited["name"]=="edited"
+    assert listed()==[edited,second]
+
+    # A full project must not use up another project's quota.
+    others=[add(b,other,"first"),add(b,other,"second")]
+    assert listed()==[edited,second]
+
+    assert ok(req(a,"DELETE",base+"/"+second["id"],{}))=={}
+    third=add(a,base,"third")
+    assert listed()==[edited,third]
+    assert req(a,"POST",base,item("fourth")).status_code==409
+    assert ok(b.get(other))[kind]==others
+
 
 def test_bulk_labels_guard_partial_move_and_purge(setup):
     _,_,a,b,p,p2,mail=setup
@@ -168,6 +253,12 @@ def test_native_settings_and_memberships_sequential_mongo_double():
             if not d:raise KeyError
             return {"id":mid,"text":"preview","folder":"inbox","attachments":[]}
     tools=ProductivityStore(Mail(),Storage())
+    rows = [{"name": "Ada", "email": "ada@fixture.test"}]
+    assert tools.import_contacts("one", rows)["rows"][0]["status"] == "ready"
+    assert not tools.items("one", "contacts")
+    assert tools.import_contacts("one", rows, confirm=True)["rows"][0]["status"] == "added"
+    assert tools.import_contacts("one", rows, confirm=True)["rows"][0]["status"] == "duplicate"
+    assert not tools.items("two", "contacts")
     mid=uuid4().hex
     Storage.db.mail_items.insert_one({"_id":mid,"id":mid,"project_id":"one","folder":"inbox","preview":"preview","text":"full","attachments":[]})
     label=tools.save("one","labels",{"name":"Investors"})["id"]
