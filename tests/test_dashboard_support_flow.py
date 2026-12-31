@@ -21,7 +21,13 @@ spec.loader.exec_module(ui)
 def test_dashboard_support_approval_and_triage(tmp_path):
     path=tmp_path/"workspace"
     initialize(path)
-    Catalog(path).add_user("ui-check@example.test","isolated-test-pass-2x")
+    catalog=Catalog(path)
+    owner=catalog.add_user("ui-check@example.test","isolated-test-pass-2x")
+    # Seed the store directly: the public form allows only 12 requests a minute.
+    for total in (45,81):
+        store=catalog.thread_store(catalog.create_project(owner["id"],f"Range {total}","https://range.example.test")["id"])
+        for n in range(1,total+1):
+            store.create_thread("apps",f"Synthetic question {n}",f"Visitor {n}","Made-up text.",None,f"synthetic-{n}")
     with ExitStack() as stack:
         port=ui.free_port()
         origin=f"http://127.0.0.1:{port}"

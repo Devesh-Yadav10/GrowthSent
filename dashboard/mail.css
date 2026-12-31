@@ -10,6 +10,8 @@
 .mail-actions{display:flex;flex-wrap:wrap;gap:.4rem;margin:1rem 0}.mail-body,.mail-compose textarea{white-space:pre-wrap;overflow-wrap:anywhere}.mail-body{margin:1.3rem 0}
 .mail-notice{background:#f4effe;color:#463175;margin:.75rem 0;padding:.75rem 1rem;border-radius:.7rem}.mail-settings{overflow:auto;max-width:60rem}.mail-compose{max-height:90dvh;overflow:auto}.mail-compose textarea{resize:vertical}.mail-compose>form>label{display:grid}.thread-main small{font-size:.78rem;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;color:#655d72}
 @media(max-width:760px){.reader-toolbar{flex-wrap:wrap}.project-actions .button{min-height:42px}.mail-actions .button,.mail-new .button{min-height:40px}}
+#mail-contact-preview,#mail-contact-import{padding-bottom:1rem;margin-bottom:1rem;border-bottom:1px solid var(--line)}
+#mail-contact-import .mail-records{max-height:45vh;overflow:auto;padding-left:0}
 
 /* Project mail, layered onto the original violet support desk. */
 .mail-row{display:flex;align-items:stretch;border-bottom:1px solid var(--line);min-width:0}

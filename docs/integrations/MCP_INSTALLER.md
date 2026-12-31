@@ -37,10 +37,78 @@ args = ["-m", "growthsent_mcp", "--repo", "/absolute/path/founder-app", "--app-o
 env = { PYTHONPATH = "/absolute/path/GrowthSent", GROWTHSENT_INSTALL_GRANT_FILE = "/absolute/private/growthsent/approval.txt" }
 ```
 
-For an MCP client using JSON, put the same `command`, individual `args` and
-`env` fields under a local `mcpServers.growthsent` entry. Only the private
-file **path** belongs in that configuration. Omit `--allow-apply` for a
-read-only review. Restart/reconnect the coding agent after changing its config.
+For a JSON client, use this **read-only** example for local development.
+It starts the installer on your computer over stdio. The separately hosted
+connector is a different service. Replace the absolute paths and `PROJECT_ID`
+with your own values. The app runs on port 3000 and GrowthSent on port 8011
+in this example.
+
+```json
+{
+  "mcpServers": {
+    "growthsent": {
+      "command": "/absolute/path/GrowthSent/.venv/bin/python",
+      "args": [
+        "-m", "growthsent_mcp",
+        "--repo", "/absolute/path/to/founder-app",
+        "--app-origin", "http://127.0.0.1:3000",
+        "--service-origin", "http://127.0.0.1:8011/p/PROJECT_ID",
+        "mcp"
+      ],
+      "env": {
+        "PYTHONPATH": "/absolute/path/GrowthSent"
+      }
+    }
+  }
+}
+```
+
+For read-only review with the TOML example above, omit `--allow-apply` and
+the grant file setting. Never paste a grant or secret into either configuration.
+Restart or reconnect the coding agent after changing its configuration.
+
+### Try route discovery in a monorepo
+
+Point `--repo` at the app that owns the layout. To try this before setup,
+run the following from the GrowthSent checkout with its virtual environment
+active. The example creates a temporary Next.js app under `apps/shop` and
+cleans it up on exit. The scan is read-only and needs no install grant.
+
+```sh
+(
+  set -eu
+  repo=$(mktemp -d)
+  trap 'rm -rf "$repo"' EXIT
+  # A temporary path can include a symlink, such as /var on macOS.
+  app="$(cd "$repo" && pwd -P)/apps/shop"
+  mkdir -p "$app/src/app/(account)/billing"
+  cat > "$app/src/app/layout.tsx" <<'TSX'
+export default function Layout({ children }) {
+  return <html><body>{children}</body></html>
+}
+TSX
+  echo 'export default function Billing() { return <h1>Billing</h1> }' \
+    > "$app/src/app/(account)/billing/page.tsx"
+
+  python -m growthsent_mcp --repo "$app" scan
+)
+```
+
+Look for `src/app/layout.tsx` as the target and
+`src/app/(account)/billing/page.tsx` in `evidence`. The `(account)` route
+group stays out of the URL, so the billing prefix comes first in `rules`
+and unmatched paths fall back to general support.
+
+```json
+[
+  {"prefix": "/billing", "space": "billing"},
+  {"prefix": "/", "space": "general"}
+]
+```
+
+For a static site, selecting a directory with `index.html` covers only that
+document. The scanner does not infer routes from sibling HTML files, hash
+links or client-side router code.
 
 ## 3. Review the install and authorize one file edit
 
@@ -83,6 +151,32 @@ If your site has CSP, permit the specific GrowthSent service origin in
 `script-src`, `frame-src` and `style-src` for the launcher, iframe and
 launcher stylesheet; don't disable your existing CSP. The widget communicates
 with GrowthSent from inside its own iframe.
+
+To run the same checks from a terminal or script, use the `verify` command.
+Add the optional `--check` flag to make its exit status reflect the result:
+
+```sh
+export PYTHONPATH="/absolute/path/GrowthSent"
+/absolute/path/GrowthSent/.venv/bin/python -m growthsent_mcp \
+  --repo /absolute/path/founder-app \
+  --app-origin https://www.example.com \
+  --service-origin https://www.growthsent.com/p/PROJECT_ID \
+  verify --mode overlay --check
+```
+
+| Exit status | Meaning with `--check` |
+| --- | --- |
+| `0` | `ready_for_site_test` is `true`. |
+| `1` | `ready_for_site_test` is `false` (JSON on stdout), or verification could not be completed (message on stderr, no JSON). |
+| `2` | The command arguments are invalid. |
+
+The JSON output is the same with or without `--check`. Without the flag, a
+completed verification exits `0` even when `ready_for_site_test` is `false`.
+
+Exit status `0` does **not** verify real-site delivery. The command never opens
+your website, so it cannot tell whether the change is deployed, your CSP
+permits the widget or the widget renders. It also does not check a custom
+support domain used by `overlay_and_page`. Complete the steps below as well.
 
 Rebuild/redeploy the founder app by its normal process. Visit the registered
 site, open Support, create a **synthetic** ticket, reply from the correct

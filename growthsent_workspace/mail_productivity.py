@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import argparse
+import csv
+import io
 import json
 import sqlite3
 from uuid import uuid4
@@ -27,6 +29,32 @@ class CollectionLimit(ValueError):
     pass
 
 
+IMPORT_ROWS = 100
+
+
+def contact_rows(text):
+    """Parse a bounded CSV without interpreting values as spreadsheet formulas."""
+    if len(text.encode("utf-8")) > 65536:
+        raise ValueError("CSV too large")
+    reader = csv.reader(io.StringIO(text.removeprefix("\ufeff"), newline=""), strict=True)
+    try:
+        header = [cell.strip().lower() for cell in next(reader, [])]
+        if sorted(header) != ["email", "name"]:
+            raise ValueError("Expected name and email")
+        rows = []
+        for row in reader:
+            if not row:
+                continue
+            if len(rows) >= IMPORT_ROWS:
+                raise ValueError("Too many contacts")
+            rows.append(dict(zip(header, row)) if len(row) == 2 else {})
+    except csv.Error as exc:
+        raise ValueError("Malformed CSV") from exc
+    if not rows:
+        raise ValueError("No contacts")
+    return rows
+
+
 def migrate_sqlite(path):
     """Offline idempotent migration; refuses missing/wrong workspace identity."""
     from .recovery import lease
@@ -41,6 +69,10 @@ def _title(value, limit):
     if not clean:
         raise ValueError("Empty name")
     return clean
+
+
+def _contact(fields):
+    return {"name": _title(fields["name"], 120), "email": _delivery_address(fields["email"])}
 
 
 def _text(value, limit):
@@ -108,10 +140,37 @@ class ProductivityStore:
             return sorted(items, key=lambda r: (r[key].casefold(), r.get("id", "")))
         return self._run(pid, False, run)
 
+    def import_contacts(self, pid, rows, *, confirm=False):
+        # Recheck membership and capacity inside the same transaction as insertion.
+        def run(data, tx):
+            contacts = data.get("contacts", [])
+            seen = {item["email"] for item in contacts}
+            results = []
+            for fields in rows:
+                try:
+                    entry = _contact(fields)
+                except (KeyError, ValueError):
+                    results.append({**fields, "status": "invalid"})
+                    continue
+                if entry["email"] in seen:
+                    status = "duplicate"
+                elif len(seen) >= LIMITS["contacts"]:
+                    status = "limit"
+                else:
+                    seen.add(entry["email"])
+                    status = "added" if confirm else "ready"
+                    if confirm:
+                        contacts.append({**entry, "id": uuid4().hex})
+                results.append({**entry, "status": status})
+            if confirm:
+                data["contacts"] = contacts
+            return {"rows": results}
+        return self._run(pid, confirm, run)
+
     def save(self, pid, kind, fields, identifier=None):
         if kind not in LIMITS: raise ValueError("Unknown setting")
         if kind == "contacts":
-            entry = {"name": _title(fields["name"], 120), "email": _delivery_address(fields["email"])}
+            entry = _contact(fields)
             unique = "email"
         elif kind == "signatures":
             addr = _address(fields["address"])

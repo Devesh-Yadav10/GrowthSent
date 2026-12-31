@@ -4,11 +4,11 @@ from contextlib import contextmanager
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
-from pydantic import Field, StringConstraints
+from pydantic import Field, StrictBool, StringConstraints
 
 from .api import Fields, OwnerRoute, PREFIX, project_for_owner
 from .mail_api import Address, mail_errors
-from .mail_productivity import ProductivityStore, CollectionLimit
+from .mail_productivity import ProductivityStore, CollectionLimit, IMPORT_ROWS, contact_rows
 
 router = APIRouter(prefix=f"{PREFIX}/projects/{{project_id}}/mail/tools",
                    tags=["Private mail productivity"], route_class=OwnerRoute)
@@ -18,6 +18,15 @@ ID = Annotated[str, StringConstraints(strict=True, pattern=r"^[a-f0-9]{32}$")]
 class Contact(Fields):
     name: Annotated[str, StringConstraints(min_length=1, max_length=120)]
     email: Address
+
+
+class ContactCSV(Fields):
+    text: Annotated[str, StringConstraints(strict=True, min_length=1, max_length=65536)]
+
+
+class ContactImport(Fields):
+    confirm: StrictBool
+    contacts: Annotated[list[Contact], Field(min_length=1, max_length=IMPORT_ROWS)]
 
 
 class Sender(Fields):
@@ -85,6 +94,26 @@ def contacts(q: Annotated[str, Query(max_length=160)] = "", context=Depends(ctx)
 @router.post("/contacts", status_code=201)
 def add_contact(body:Contact, context=Depends(ctx)):
     return save(context, "contacts", body)
+
+
+@router.post("/contacts/preview")
+def preview_contacts(body: ContactCSV, context=Depends(ctx)):
+    tools, pid = context
+    try:
+        rows = contact_rows(body.text)
+    except ValueError:
+        raise HTTPException(422, "Use a valid UTF-8 CSV with name,email headers and 1–100 rows (64 KiB maximum).") from None
+    with errors():
+        return tools.import_contacts(pid, rows)
+
+
+@router.post("/contacts/import")
+def import_contacts(body: ContactImport, context=Depends(ctx)):
+    if not body.confirm:
+        raise HTTPException(422, "Confirm the contact import first.")
+    tools, pid = context
+    with errors():
+        return tools.import_contacts(pid, [item.model_dump() for item in body.contacts], confirm=True)
 
 
 @router.put("/contacts/{identifier}")

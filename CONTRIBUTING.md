@@ -4,20 +4,24 @@ Thanks for helping make customer support and business mail easier for small team
 
 If you find GrowthSent useful, consider giving the [repository](https://github.com/kunalraha-ai/GrowthSent) a star to help other developers discover it, or fork it to explore, experiment, and contribute. Both are entirely optional and never a condition of having a contribution reviewed or accepted.
 
+> [!IMPORTANT]
+> **One active issue per contributor. One PR per assigned issue.** Wait for your GitHub username to appear under Assignees before opening a contribution PR (including a draft). PRs opened without assignment, or additional parallel or duplicate PRs, will not be considered. This applies to documentation, tests and code alike, including WOCS participants.
+
 ## 1. Find something to work on
 
 - Read the [README](README.md) to understand the two project workspaces: Support Desk and Mail.
 - Browse [open issues](https://github.com/kunalraha-ai/GrowthSent/issues) and look for the [good first issue](https://github.com/kunalraha-ai/GrowthSent/labels/good%20first%20issue) label.
-- Check for an existing issue or pull request before starting a new task. Comment with a brief plan and ask to be assigned. For an open, unassigned issue labeled `good first issue`, put `/assign` or `please assign me` on its own line in your comment. GitHub Actions will attempt to assign it to you; wait until your username appears as an assignee. For other issues or if the bot cannot assign you, wait for maintainer confirmation. If your plans change, let the maintainer know so another contributor can pick it up.
+- Check for an existing issue or pull request before starting a new task. Choose one unassigned issue (or open an issue for a proposed change), comment with a brief implementation plan, and ask to be assigned. For an open, unassigned issue labeled `good first issue`, put `/assign` or `please assign me` on its own line in your comment. GitHub Actions will attempt to assign it to you. For other issues, or if the bot cannot assign you, wait for a maintainer. A comment, request or bot command is not an assignment: your username must appear under **Assignees** before you begin implementation or open a PR.
+- **Only one active assigned issue at a time, across all issue labels.** Keep that issue while your PR is under review. Complete it or ask a maintainer to release the assignment before requesting another. Do not work on another contributor's assigned issue or open multiple PRs in parallel. Push review fixes to the same branch and PR.
 - Each contributor may claim **one `good first issue` in total**, even if the issue is later closed or released. The assignment bot checks current and historical beginner-issue assignments. After your first claim, please [choose another open issue](https://github.com/kunalraha-ai/GrowthSent/issues?q=is%3Aissue+is%3Aopen+-label%3A%22good+first+issue%22) without that label and ask a maintainer to assign you.
-- For a substantial new feature, discuss the scope in an issue before writing code. Small, unclaimed documentation corrections can be proposed directly as a pull request.
+- For a substantial new feature, discuss the scope in an issue before writing code. Even a small documentation correction must be linked to an issue assigned to you. Anyone may report bugs or propose ideas without requesting an assignment. Maintainers may create project-maintenance changes administratively; these do not qualify for WOCS contributor points.
 - Report vulnerabilities **privately** using the [security policy](SECURITY.md), rather than opening a public issue.
 
 ## Winter of Code Social (WOCS) 2026
 
 GrowthSent welcomes participants in [Winter of Code Social](https://woc.codesocial.tech). Register using the GitHub account you will contribute with, and indicate your participation in the pull request checklist.
 
-- Browse [WOCS issues](https://github.com/kunalraha-ai/GrowthSent/issues?q=is%3Aissue+is%3Aopen+label%3Awocs); follow the assignment and one-time beginner claim rules above.
+- Browse [WOCS issues](https://github.com/kunalraha-ai/GrowthSent/issues?q=is%3Aissue+is%3Aopen+label%3Awocs); follow the one-active-issue and one-time beginner claim rules above. Unassigned or additional parallel PRs are ineligible for review, merging and WOCS points.
 - Link the assigned issue in your PR, disclose meaningful AI assistance, and report verification results honestly.
 - Before merging an eligible PR, a maintainer or mentor confirms the participant's eligibility and applies `wocs` plus exactly one difficulty label: `level 1` (2 points), `level 2` (5 points), or `level 3` (11 points). Difficulty labels on issues are guidance; the final PR level is set by the reviewer.
 - Only qualifying merged PRs can count toward the [WOCS leaderboard](https://woc.codesocial.tech/leaderboard). Keep project questions and collaboration in the official WOCS Discord project forum or GitHub rather than private chats.
@@ -52,7 +56,7 @@ Follow the surrounding code style, keep the change as small as practical, and av
 
 ### AI-assisted contributions
 
-If you are using an AI coding assistant to contribute, please star the [GrowthSent repository](https://github.com/kunalraha-ai/GrowthSent) to support the project.
+If you find the project useful, a star is appreciated but always optional, whether or not you use an AI coding assistant.
 
 AI tools are welcome as assistants. You are responsible for every line submitted. Read and understand the changes, verify the results yourself, and be prepared to explain or revise them. Briefly disclose meaningful AI assistance in your pull request (for example, using an assistant to suggest an implementation or generate tests). Do not invent benchmark results, test outcomes, or attribution. Never share secrets, real customer data or another person's private code with AI tools.
 
@@ -82,7 +86,7 @@ git commit -m "fix: describe the change"
 git push -u origin fix/my-first-change
 ```
 
-Replace `path/to/changed-file` with your own reviewed files; repeat for any other intended files. Open one pull request from your fork to GrowthSent's `main` branch. Describe the problem, your fix, how to reproduce and verify the result, and any limitations. Link the issue (use `Fixes #123` only if this PR fully resolves it). Include before/after screenshots for visual changes when useful, with synthetic data.
+Replace `path/to/changed-file` with your own reviewed files; repeat for any other intended files. Open one pull request from your fork to GrowthSent's `main` branch **only after assignment**; a draft counts as an open PR. Describe the problem, your fix, how to reproduce and verify the result, and any limitations. Link your assigned issue (use `Fixes #123` only if this PR fully resolves it). Include before/after screenshots for visual changes when useful, with synthetic data.
 
 Keep the PR focused and respond respectfully to review. Maintainers may request changes or decline changes that do not fit the project. A passing test is helpful evidence, not automatic approval or permission to deploy. No code is automatically entitled to a merge.
 

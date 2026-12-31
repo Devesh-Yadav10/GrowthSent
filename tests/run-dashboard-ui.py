@@ -71,5 +71,5 @@ if __name__ == "__main__":
         env = dict(os.environ, GROWTHSENT_TEST_ORIGIN=origin, GROWTHSENT_TEST_DATA=str(data),
                    GROWTHSENT_TEST_SMTP=str(smtp_port), GROWTHSENT_TEST_PYTHON=sys.executable,
                    GROWTHSENT_TEST_HARDENED="0" if os.environ.get("GROWTHSENT_BASELINE_UI")=="1" else "1")
-        for name in ["dashboard-smoke.cjs", "dashboard-mail-smoke.cjs"]:
+        for name in ["dashboard-keyboard.cjs", "dashboard-smoke.cjs", "dashboard-mail-smoke.cjs"]:
             subprocess.run(["node", str(ROOT / "tests" / name)], env=env, cwd=ROOT, timeout=180, check=True)

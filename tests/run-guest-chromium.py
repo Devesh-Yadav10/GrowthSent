@@ -51,6 +51,38 @@ def main():
         pw=stack.enter_context(sync_playwright())
         browser=pw.chromium.launch(executable_path=os.getenv("CHROMIUM_PATH"),headless=True,args=["--disable-background-networking","--disable-gpu"])
         stack.callback(browser.close)
+        # Desktop launcher: drag, open/close, and resize to mobile mid-drag.
+        desk=browser.new_context(viewport={"width":1200,"height":800})
+        dpage=desk.new_page();dpage.set_default_timeout(6000)
+        desk_errors=[]
+        dpage.on("pageerror",lambda x:desk_errors.append(str(x)))
+        dpage.goto(external+"/",wait_until="domcontentloaded")
+        host=dpage.locator("[data-growthsent-launcher]")
+        handle=dpage.get_by_role("button",name="Move support launcher. Drag, or use arrow keys. Press Home to reset its position.",exact=True)
+        expect(handle).to_be_visible()
+        box=handle.bounding_box();assert box, "drag handle has no box"
+        dpage.mouse.move(box["x"]+box["width"]/2,box["y"]+box["height"]/2)
+        dpage.mouse.down();dpage.mouse.move(600,400,steps=10);dpage.mouse.up()
+        assert host.evaluate("n=>n.style.left") not in ("",None), "desktop drag did not move the launcher"
+        moved=host.bounding_box();assert moved and moved["x"]<700 and moved["y"]<500, moved
+        dpage.get_by_role("button",name="Support",exact=True).click()
+        expect(dpage.locator("iframe#growthsent-support")).to_be_visible()
+        dpage.get_by_role("button",name="Close support",exact=True).click()
+        expect(dpage.locator("iframe#growthsent-support")).to_be_hidden()
+        box=handle.bounding_box();assert box, "drag handle has no box after close"
+        dpage.mouse.move(box["x"]+box["width"]/2,box["y"]+box["height"]/2)
+        dpage.mouse.down();dpage.mouse.move(500,300,steps=5)
+        dpage.set_viewport_size({"width":390,"height":844})
+        dpage.mouse.move(80,80,steps=5);dpage.mouse.up()
+        assert host.evaluate("n=>[n.style.left,n.style.top]")==["",""], "mobile resize during drag kept an inline position"
+        expect(handle).to_be_hidden()
+        dpage.get_by_role("button",name="Support",exact=True).click()
+        expect(dpage.locator("iframe#growthsent-support")).to_be_visible()
+        dpage.get_by_role("button",name="Close support",exact=True).click()
+        expect(dpage.locator("iframe#growthsent-support")).to_be_hidden()
+        assert not desk_errors, desk_errors
+        desk.close()
+        print("PASS real Chromium 1200x800: desktop drag, open/close, and resize to 390px during an active drag restores mobile anchoring.")
         ctx=browser.new_context(viewport={"width":390,"height":844})
         page=ctx.new_page();page.set_default_timeout(6000)
         page_errors=[]

@@ -4,18 +4,20 @@
 
 <h1>GrowthSent</h1>
 
-**The inbox infrastructure for small software teams.**
+**Customer support and business email for small software teams.**
 
-One workspace for customer conversations, project-specific mailboxes, and a support widget your coding agent can install.
+One project per product. Keep customer conversations, business mail, and support widgets in the same workspace — without mixing data across projects.
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-5843CA?style=flat-square)](LICENSE)
 ![Python 3.12+](https://img.shields.io/badge/Python-3.12%2B-3776AB?style=flat-square&logo=python&logoColor=white)
 ![FastAPI](https://img.shields.io/badge/FastAPI-API-009688?style=flat-square&logo=fastapi&logoColor=white)
 ![MongoDB](https://img.shields.io/badge/MongoDB-Atlas-00684A?style=flat-square&logo=mongodb&logoColor=white)
 ![MCP](https://img.shields.io/badge/MCP-Installer-5843CA?style=flat-square)
-![Status](https://img.shields.io/badge/Status-Development-F59E0B?style=flat-square)
+![Status](https://img.shields.io/badge/Public_checkout-Local_development-5843CA?style=flat-square)
+[![GitHub stars](https://img.shields.io/github/stars/kunalraha-ai/GrowthSent?style=flat-square)](https://github.com/kunalraha-ai/GrowthSent/stargazers)
+[![GitHub forks](https://img.shields.io/github/forks/kunalraha-ai/GrowthSent?style=flat-square)](https://github.com/kunalraha-ai/GrowthSent/forks)
 
-[Quickstart](#quickstart) · [Demo](#demo) · [Architecture](#architecture) · [Documentation](docs/README.md) · [Contributing](CONTRIBUTING.md) · [Website](https://www.growthsent.com/)
+[Run locally](#quickstart) · [See the demo](#demo) · [Architecture](#architecture) · [Docs](docs/README.md) · [Contribute](CONTRIBUTING.md) · [Discord](https://discord.gg/FYV4ccmkQ) · [Hosted app](https://www.growthsent.com/)
 
 </div>
 
@@ -23,110 +25,43 @@ One workspace for customer conversations, project-specific mailboxes, and a supp
 
 ## Why GrowthSent?
 
-A solo founder can launch multiple products, but each one needs a reliable way to receive customer feedback, manage support, and handle business email. Paying for multiple workspaces and configuring the same support surfaces repeatedly makes that harder than it needs to be.
+A customer asks a question in your app. You reply from that project's Support Desk. The same project has its own mailbox, so messages for your other products stay separate.
 
-GrowthSent brings these workflows together: **one project, two dedicated workspaces.**
-
-| Support Desk | Mail |
+| Area | What you can do in the public checkout |
 | :--- | :--- |
-| Private customer conversations, organized into Apps, Billing, Privacy and Bugs | Project-scoped inboxes, folders, drafts and threaded replies |
-| Embedded visitor widget or optional full support page | Verified-domain mailboxes and aliases; local SMTP test loop |
-| Coding-agent integration using MCP, with explicit owner approval | Advanced search, attachments, signatures, templates and contacts |
-| Guest access with expiring or revocable links | Durable outbound queue and local capture, with retry safeguards |
+| **Support Desk** | Organize private conversations across support spaces, reply to visitors, write internal notes, and move tickets. |
+| **Mail** | Manage project mailboxes, folders, drafts and threaded replies; search, use labels, templates, signatures and contacts. |
+| **Developer tools** | Let a coding agent inspect a website, propose a support-widget installation and apply it only after you approve the exact plan. |
+| **Workspace** | Manage project boundaries, domains and local recovery; inspect optional Atlas, Clerk and SES setup. |
+
+The separately operated [GrowthSent hosted app](https://www.growthsent.com/) organizes its experience into Mail, Support, Send and Workspace. Hosted feature access and rollout status differ from this repository.
 
 > [!IMPORTANT]
-> This open-source checkout is a **development build**, not a turnkey Internet mail host. Its default mail transport is loopback SMTP / local capture. Optional MongoDB Atlas, Atlas Search, Clerk and AWS SES setup checks are available. The [hosted GrowthSent service](https://www.growthsent.com/) is operated separately; the source here does not establish hosted email delivery, subscription availability or production readiness.
+> This MIT-licensed repository is a **local development build**, not the production deployment or a turnkey Internet mail host. Its default transport is loopback SMTP or local capture. You can run it with SQLite and no cloud account. Optional cloud setup and verification are separate; cloning this code does not enable public email delivery, billing, subscriptions, or hosted AI.
+
+## Recent improvements
+
+- Search-focused keyboard shortcuts work across both local Mail and Support.
+- Paginated Mail and Support lists display the visible result range; domain TXT record copy controls are available.
+- Contact CSV imports include a bounded preview, validation and explicit confirmation.
+- Widget tests cover rate-limit recovery; installer verification can return an opt-in scripting exit status.
 
 ## Demo
 
 <div align="center">
 
-<img src="docs/assets/workflow.gif" alt="GrowthSent workflow: project selection, customer support widget, founder response and project mail inbox" width="100%" />
+<img src="docs/assets/product-walkthrough.gif" alt="GrowthSent dashboard walkthrough: Projects, Mail inbox and thread briefing, Support Desk and ticket workflow, Send overview and templates, Workspace and security" width="100%" />
 
-<sub>Illustrative workflow using a disposable local workspace and fictional data. No real email is sent.</sub>
+<sub>Hosted-interface walkthrough captured from a disposable local instance of the released dashboard, using fictional records. No live email, customer data, or third-party services are used.</sub>
 
 </div>
 
-1. **Open a project** — a separate support desk and mailbox for each product.
-2. **Collect a request** — a customer submits a billing question through the private widget.
-3. **Reply from the desk** — the founder sees the thread and replies to the visitor.
-4. **Manage mail** — the project mailbox displays and organizes local test messages.
+1. **Projects & Mail** — separate product workspaces, project inboxes, message reader and thread briefing.
+2. **Support Desk** — customer conversations, replies and ticket workflows.
+3. **Send** — domain, template and audience setup in a delivery-disabled sandbox.
+4. **Workspace** — project mailboxes, domains, access and security inventory.
 
-## Architecture
-
-```mermaid
-flowchart TB
-    subgraph Client["Client surfaces"]
-        direction LR
-        F["Founder dashboard"]
-        V["Visitor widget / support page"]
-        C["Coding agent"]
-    end
-    subgraph Application["GrowthSent · FastAPI"]
-        A["Owner auth + project authorization"]
-        P["Public guest access / handoff"]
-        S["Support threads and notes"]
-        M["Mail API and message services"]
-        G["MCP install approvals"]
-        Q["Durable local outbox"]
-    end
-    R["Project-scoped repositories"]
-    subgraph Persistence["Storage · select one"]
-        direction LR
-        SQ[("SQLite · local")]
-        MO[("MongoDB Atlas")]
-        SEARCH["Atlas Search · optional"]
-    end
-    subgraph Local["Local transport only"]
-        SMTP["Loopback SMTP receiver"]
-        CAP["Local SMTP / .eml capture"]
-    end
-    subgraph Optional["Optional integrations"]
-        AUTH["Clerk JWT verification"]
-        DNS["Authoritative DNS checks"]
-        AWS["AWS SES identity / DKIM status"]
-    end
-    F -->|HTTPS in production / HTTP locally| A
-    V -->|Scoped visitor token| P
-    P --> S
-    A --> S
-    A --> M
-    A --> G
-    C -->|MCP: plan and apply| G
-    M --> Q
-    S --> R
-    M --> R
-    G --> R
-    Q --> R
-    R --> SQ
-    R -. Atlas mode .-> MO
-    MO -. opt-in .-> SEARCH
-    M -. query .-> SEARCH
-    S -. query .-> SEARCH
-    SMTP --> M
-    Q --> CAP
-    A -. optional .-> AUTH
-    M -. verification .-> DNS
-    M -. read-only setup .-> AWS
-    classDef accent fill:#ede9ff,stroke:#5843ca,color:#19192a
-    class A,S,M,G,Q,R accent
-```
-
-The founder and guest paths have separate authorization. Every stored conversation and message is scoped to a project. A coding agent reviews an exact install plan and obtains a single-use approval before applying changes. Mail transport is deliberately separate from the web server.
-
-## Tech stack
-
-| Layer | Technologies |
-| :--- | :--- |
-| Frontend | HTML, CSS, vanilla JavaScript; responsive violet dashboard |
-| Backend | Python 3.12+, FastAPI, Uvicorn, Pydantic |
-| Data | SQLite for local development; PyMongo + MongoDB Atlas for optional native storage |
-| Search | MongoDB Atlas Search (ranked lexical, fuzzy matching, prefix search) |
-| AI developer integration | Model Context Protocol (MCP); scanner, plan, approval and installer |
-| Authentication | Local founder sessions; optional Clerk JWT/JWKS verification with PyJWT and ClerkJS |
-| Mail | Python email/MIME, loopback SMTP, durable outbox and local `.eml` capture |
-| DNS & AWS | dnspython; optional Boto3 SES identity/DKIM status and IAM/STS checks |
-| Verification | pytest, Node.js test runner, browser acceptance via Playwright |
+[View the original local-checkout workflow demo](docs/assets/workflow.gif).
 
 ## Quickstart
 
@@ -211,6 +146,82 @@ All optional services are configured separately and remain disabled by default.
 
 Never commit keys, session credentials, connection strings, customer data, or a real workspace directory.
 
+## Architecture
+
+```mermaid
+flowchart TB
+    subgraph Client["Client surfaces"]
+        direction LR
+        F["Founder dashboard"]
+        V["Visitor widget / support page"]
+        C["Coding agent"]
+    end
+    subgraph Application["GrowthSent · FastAPI"]
+        A["Owner auth + project authorization"]
+        P["Public guest access / handoff"]
+        S["Support threads and notes"]
+        M["Mail API and message services"]
+        G["MCP install approvals"]
+        Q["Durable local outbox"]
+    end
+    R["Project-scoped repositories"]
+    subgraph Persistence["Storage · select one"]
+        direction LR
+        SQ[("SQLite · local")]
+        MO[("MongoDB Atlas")]
+        SEARCH["Atlas Search · optional"]
+    end
+    subgraph Local["Local transport only"]
+        SMTP["Loopback SMTP receiver"]
+        CAP["Local SMTP / .eml capture"]
+    end
+    subgraph Optional["Optional integrations"]
+        AUTH["Clerk JWT verification"]
+        DNS["Authoritative DNS checks"]
+        AWS["AWS SES identity / DKIM status"]
+    end
+    F -->|HTTPS in production / HTTP locally| A
+    V -->|Scoped visitor token| P
+    P --> S
+    A --> S
+    A --> M
+    A --> G
+    C -->|MCP: plan and apply| G
+    M --> Q
+    S --> R
+    M --> R
+    G --> R
+    Q --> R
+    R --> SQ
+    R -. Atlas mode .-> MO
+    MO -. opt-in .-> SEARCH
+    M -. query .-> SEARCH
+    S -. query .-> SEARCH
+    SMTP --> M
+    Q --> CAP
+    A -. optional .-> AUTH
+    M -. verification .-> DNS
+    M -. read-only setup .-> AWS
+    classDef accent fill:#ede9ff,stroke:#5843ca,color:#19192a
+    class A,S,M,G,Q,R accent
+```
+
+The founder and guest paths have separate authorization. Every stored conversation and message is scoped to a project. A coding agent reviews an exact install plan and obtains a single-use approval before applying changes. Mail transport is deliberately separate from the web server.
+
+## Tech stack
+
+| Layer | Technologies |
+| :--- | :--- |
+| Frontend | HTML, CSS, vanilla JavaScript; responsive violet dashboard |
+| Backend | Python 3.12+, FastAPI, Uvicorn, Pydantic |
+| Data | SQLite for local development; PyMongo + MongoDB Atlas for optional native storage |
+| Search | MongoDB Atlas Search (ranked lexical, fuzzy matching, prefix search) |
+| AI developer integration | Model Context Protocol (MCP); scanner, plan, approval and installer |
+| Authentication | Local founder sessions; optional Clerk JWT/JWKS verification with PyJWT and ClerkJS |
+| Mail | Python email/MIME, loopback SMTP, durable outbox and local `.eml` capture |
+| DNS & AWS | dnspython; optional Boto3 SES identity/DKIM status and IAM/STS checks |
+| Verification | pytest, Node.js test runner, browser acceptance via Playwright |
+
 ## Testing
 
 From the repository root with the virtual environment active:
@@ -223,7 +234,7 @@ python tests/run-dashboard-ui.py
 ```
 
 The Markdown link checker runs offline and checks active documentation, README files and contributor guides.
-The test suite uses isolated synthetic data and loopback services. Optional MongoDB, Clerk and AWS adapter tests require their corresponding dependency files. Live service and public-delivery validation are separate from these local checks. GitHub Actions runs the Python and Node test checks and dashboard UI validation on every pull request to `main`.
+The test suite uses isolated synthetic data and loopback services. Optional MongoDB, Clerk and AWS adapter tests require their corresponding dependency files. Live service and public-delivery validation are separate from these local checks. GitHub Actions runs the three test groups above on pull requests to `main`. Fork workflow runs may require maintainer approval. For contributor-automation changes, also run `node --test tests/contributor-automation.test.cjs`.
 
 ## Project layout
 
@@ -252,11 +263,17 @@ Start with the [documentation index](docs/README.md). Commands in the active gui
 
 ## Contributing
 
-GrowthSent welcomes focused contributions from new and experienced developers.
+GrowthSent welcomes focused contributions from new and experienced developers. Join the [Discord community](https://discord.gg/FYV4ccmkQ) for questions, but request assignments on GitHub.
 
-1. Browse the [good first issues](https://github.com/kunalraha-ai/GrowthSent/issues?q=is%3Aopen+is%3Aissue+label%3A%22good+first+issue%22) or propose a new improvement in [GitHub Issues](https://github.com/kunalraha-ai/GrowthSent/issues).
-2. Read [CONTRIBUTING.md](CONTRIBUTING.md) and set up a disposable local workspace using the [quickstart](#quickstart).
-3. Keep the change focused, run relevant tests and include the results in your pull request.
+1. Browse [open issues](https://github.com/kunalraha-ai/GrowthSent/issues) or [good first issues](https://github.com/kunalraha-ai/GrowthSent/issues?q=is%3Aopen+is%3Aissue+label%3A%22good+first+issue%22).
+2. Comment with a brief plan. Wait for your username to appear under **Assignees** before starting.
+3. Read [CONTRIBUTING.md](CONTRIBUTING.md), run the [local quickstart](#quickstart), and open a single focused PR for your assigned issue.
+4. Report actual test results and disclose meaningful AI assistance. Push requested fixes to the same PR.
+
+> [!IMPORTANT]
+> **One active assigned issue per contributor. One open PR for that issue.** Do not open PRs before assignment (including drafts), or open parallel PRs for other issues. Unassigned and additional parallel PRs will not be considered. The separate lifetime limit of one good first issue per contributor still applies.
+
+Participating in [Winter of Code Social 2026](https://woc.codesocial.tech)? Read the WOCS section of [the contribution guide](CONTRIBUTING.md) before starting. Stars and forks are welcome but never required.
 
 All participants are expected to follow the [Code of Conduct](CODE_OF_CONDUCT.md). Report potential vulnerabilities privately using the [Security Policy](SECURITY.md), not a public issue.
 
@@ -267,7 +284,7 @@ All participants are expected to follow the [Code of Conduct](CODE_OF_CONDUCT.md
 - [ ] Production backups, retention, privacy controls and monitoring
 - [ ] Subscription entitlements and payments
 
-The local support desk and mailbox workflows are implemented. These roadmap items track production-readiness work in this repository, not a guarantee of availability on the separately operated hosted service.
+The local Support Desk and Mail workflows are implemented. This roadmap tracks further production-readiness work for the public repository. It is not a list of feature availability on the separately operated hosted service.
 
 
 ## License

@@ -34,7 +34,7 @@ export DATA="$PWD/.local-growthsent"
 python staging/mail-roundtrip.py --data "$DATA" --founder founder@example.test
 ~~~
 
-Expect two `sent` results, a received reply whose `thread_id` matches the originating Sent message for the corresponding mailbox, and a new support thread in the Bugs space. To examine that ticket in the existing dashboard, sign in at http://127.0.0.1:8011/, open the newly created project and choose Bugs. Mail folders themselves are exposed through the authenticated **API**, not the dashboard.
+Expect two jobs with status `sent`, a reply whose `thread_id` matches the original Sent message for its mailbox, and a new support ticket. Sign in at http://127.0.0.1:8011/ and open the demo project. Select **Open Mail** to verify the original message and reply in **Inbox** and **Sent**. The imported support ticket appears under **Open Support Desk → Bugs**. Mail delivery remains local to the test environment.
 
 For a non-delivery capture instead of SMTP, leave out `--smtp-port`:
 ~~~sh
