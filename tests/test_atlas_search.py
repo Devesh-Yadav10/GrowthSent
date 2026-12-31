@@ -15,7 +15,7 @@ from growthsent_workspace.storage import StorageUnavailable
 
 def test_mail_pipeline_filters_boost_and_projection():
     scope={"project_id":"tenant-a","mailbox":"hello@example.test","folder":"inbox",
-           "created_at":{"$gte":"2026-01-01"},"attachments.0":{"$exists":True}}
+           "created_at":{"$gte":"2026-01-01"},"attachments.0":{"$exists":True},"is_read":False,"starred":True}
     p=search.mail_pipeline(scope,q="inovice",sender="alice",subject="grant",limit=21,offset=20)
     c=p[0]["$search"]["compound"]
     assert c["filter"]==[{"equals":{"path":k,"value":scope[k]}} for k in ("project_id","mailbox","folder")]
@@ -129,9 +129,9 @@ def test_real_http_routes_use_ranked_search_and_owner_filters(workspace,monkeypa
         route=f"{base}/projects/{p}"
         assert c.get(route+"/mail/messages",params={"q":"inovice","folder":"inbox"}).json()["messages"][0]["id"]=="test"
         assert seen[-1][1]=={"project_id":p,"folder":"inbox"}
-        r=c.get(route+"/mail/search",params={"q":"grant","folder":"all","sender":"alice","has_attachments":"true","after":"2026-01-01"})
+        r=c.get(route+"/mail/search",params={"q":"grant","folder":"all","sender":"alice","has_attachments":"true","after":"2026-01-01","unread":"true","starred":"false"})
         assert r.status_code==200,r.text
-        assert seen[-1][1]=={"project_id":p,"created_at":{"$gte":"2026-01-01T00:00:00.000000+00:00"},"attachments.0":{"$exists":True}}
+        assert seen[-1][1]=={"project_id":p,"created_at":{"$gte":"2026-01-01T00:00:00.000000+00:00"},"attachments.0":{"$exists":True},"is_read":False,"starred":False}
         assert seen[-1][2]["sender"]=="alice"
         assert c.get(route+"/threads",params={"q":"bililng","space":"billing","status":"open"}).status_code==200
         assert seen[-1][1]=={"project_id":p,"space":"billing","status":"open"}

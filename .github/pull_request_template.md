@@ -4,7 +4,7 @@ What does this change do, and why?
 
 ## Related issue
 
-<!-- Link the issue or leave blank if there is none. Use Fixes #123 only if this PR resolves it. -->
+<!-- Required for external contributions: link the issue assigned to your GitHub account. Use Fixes #123 only if this PR resolves it. Unassigned or additional parallel PRs will not be considered. -->
 
 ## How to verify
 
@@ -20,6 +20,7 @@ What does this change do, and why?
 
 ## Checklist
 
+- [ ] For an external contribution, my GitHub username appeared under Assignees before I opened this PR, and this is my only open contribution PR for my one active assigned issue.
 - [ ] I reviewed the entire diff and understand the changes.
 - [ ] I kept the change focused and ran appropriate checks, or explained why I could not.
 - [ ] I did not include secrets, real mail, private customer data, or a local database.

@@ -1,5 +1,6 @@
 """Founder and visitor release contract; no real accounts, credential or cloud dependency."""
 from contextlib import ExitStack
+from importlib.util import find_spec
 from uuid import uuid4
 import pytest
 from fastapi.testclient import TestClient
@@ -16,6 +17,7 @@ def workspace(request, tmp_path, monkeypatch):
         initialize(tmp_path)
         app=create_app(data_dir=tmp_path,base_origin=BASE)
     else:
+        pytest.importorskip("pymongo")
         from growthsent_workspace.mongo_storage import MongoStorage
         mongo=pytest.importorskip("mongomock")
         monkeypatch.setattr("growthsent_workspace.mongo_storage.MongoClient",mongo.MongoClient)
@@ -154,7 +156,9 @@ def test_durable_visitor_quota_routes(workspace,monkeypatch):
         assert len(guest.get(path+"/"+tid,headers=token).json()["messages"])==3
         # Boundary is next UTC calendar day, not 24 hours since last write.
         tomorrow=(datetime.now(timezone.utc)+timedelta(days=1)).replace(hour=0,minute=0,second=0,microsecond=0)
-        for mod in ("relaydesk.store","growthsent_workspace.mongo_storage"):
+        mods=["relaydesk.store"]
+        if find_spec("pymongo"): mods.append("growthsent_workspace.mongo_storage")
+        for mod in mods:
             monkeypatch.setattr(mod+"._now",lambda:tomorrow.isoformat(timespec="microseconds"))
         assert guest.post(path,json=value).status_code==201
 

@@ -1,6 +1,8 @@
 """Isolated local rehearsal through the operator CLI, HTTP owner boundary and worker."""
 from contextlib import closing
+import os
 from pathlib import Path
+import re
 import sqlite3
 import subprocess
 import sys
@@ -15,14 +17,111 @@ from growthsent_workspace import mail_outbound
 from growthsent_workspace.storage import initialize, StorageUnavailable
 from test_connected import BASE, P, PASSWORD, sign_in, project, request
 
-def run(command,*args,ok=True):
-    proc=subprocess.run([sys.executable,"-m",command,*map(str,args)],capture_output=True,text=True,timeout=25)
+REPO_ROOT=Path(__file__).resolve().parent.parent
+
+def run(command,*args,ok=True,cwd=None):
+    env=None
+    if cwd is not None:
+        env=dict(os.environ)
+        existing=env.get("PYTHONPATH")
+        env["PYTHONPATH"]=str(REPO_ROOT)+(os.pathsep+existing if existing else "")
+    proc=subprocess.run([sys.executable,"-m",command,*map(str,args)],capture_output=True,text=True,timeout=25,cwd=cwd,env=env)
     if ok: assert proc.returncode==0,proc.stderr
     else: assert proc.returncode!=0,proc.stdout
     return proc
 
-def cli(*args,ok=True):
-    return run("growthsent_workspace.recovery",*args,ok=ok)
+def cli(*args,ok=True,cwd=None):
+    return run("growthsent_workspace.recovery",*args,ok=ok,cwd=cwd)
+
+def option_flags(stdout):
+    flags=set()
+    in_options=False
+    for line in stdout.splitlines():
+        if line=="options:":
+            in_options=True
+            continue
+        if in_options:
+            if not line:
+                break
+            stripped=line.lstrip()
+            if stripped.startswith("-"):
+                header=re.split(r"\s{2,}",stripped,maxsplit=1)[0]
+                flags.update(re.findall(r"--[a-z0-9-]+",header))
+    return flags
+
+def normalize_help(stdout):
+    # argparse wraps hyphenated words (e.g. "read-\nonly") when stdout is a pipe.
+    rejoined=re.sub(r"(?<=\w)-\r?\n\s*(?=\w)","-",stdout)
+    return " ".join(rejoined.lower().split())
+
+def test_recovery_top_level_help_is_read_only(tmp_path):
+    result=cli("--help",cwd=tmp_path)
+    assert result.returncode==0
+    assert result.stderr==""
+    help_text=normalize_help(result.stdout)
+    for command in ("init","check","verify","backup","restore","migrate-legacy","enable-reviewed-dispatch"):
+        assert command in help_text
+    assert "live workspace" in help_text
+    assert "backup snapshot" in help_text
+    assert "--offline" in help_text
+    assert "docs/operations/RECOVERY.md" in result.stdout
+    assert not list(tmp_path.iterdir())
+
+@pytest.mark.parametrize(
+    ("command","metavars","expected_flags","expected_concepts"),
+    [
+        ("init",("WORKSPACE",),(),("empty","nonexistent","not an existing backup","repair")),
+        ("check",("LIVE_WORKSPACE",),(),("not a backup","stop","operator scripts","exclusive","lease")),
+        ("verify",("BACKUP",),(),("manifest.json","not a live workspace","read-only","no live workspace needs to be stopped")),
+        ("backup",("LIVE_WORKSPACE","BACKUP_DESTINATION"),("--offline",),("not a backup","outside","parent","not already exist","does not stop")),
+        ("restore",("BACKUP","RESTORED_WORKSPACE"),(),("not a live workspace","outside","parent","not already exist","paused","stopped")),
+        ("migrate-legacy",("LEGACY_WORKSPACE","NEW_WORKSPACE"),("--offline",),("unstamped","outside","parent","not already exist","unchanged","does not stop")),
+        ("enable-reviewed-dispatch",("RESTORED_WORKSPACE",),("--after-manual-reconciliation",),("restore","migrate-legacy","not the backup","stop","does not reconcile","replay")),
+    ],
+)
+def test_recovery_command_help_is_read_only(
+    tmp_path,command,metavars,expected_flags,expected_concepts
+):
+    dummy_paths=[tmp_path/command/name.lower() for name in metavars]
+    invocations=[(command,"--help"),(command,*dummy_paths,"--help")]
+    for args in invocations:
+        result=cli(*args,cwd=tmp_path)
+        assert result.returncode==0
+        assert result.stderr==""
+        usage=" ".join(result.stdout.split("\n\n",1)[0].split())
+        usage_tokens=usage.split()
+        assert command in usage_tokens
+        assert tuple(usage_tokens[-len(metavars):])==metavars
+        assert "source" not in usage_tokens and "destination" not in usage_tokens
+        flags=option_flags(result.stdout)
+        for flag in expected_flags:
+            assert flag in usage_tokens
+            assert flag in flags
+        if "--offline" not in expected_flags:
+            assert "--offline" not in usage_tokens
+            assert "--offline" not in flags
+        help_text=normalize_help(result.stdout)
+        for concept in expected_concepts:
+            assert concept in help_text
+        assert not list(tmp_path.iterdir())
+
+@pytest.mark.parametrize(
+    ("command","needs_destination","missing_flag"),
+    [
+        ("backup",True,"--offline"),
+        ("migrate-legacy",True,"--offline"),
+        ("enable-reviewed-dispatch",False,"--after-manual-reconciliation"),
+    ],
+)
+def test_recovery_requires_mandatory_flags(tmp_path,command,needs_destination,missing_flag):
+    args=[command,str(tmp_path/"source")]
+    if needs_destination:
+        args.append(str(tmp_path/"destination"))
+    result=cli(*args,ok=False,cwd=tmp_path)
+    assert result.returncode!=0
+    assert "the following arguments are required:" in result.stderr
+    assert missing_flag in result.stderr
+    assert not list(tmp_path.iterdir())
 
 def seed(root):
     cli("init",root)
