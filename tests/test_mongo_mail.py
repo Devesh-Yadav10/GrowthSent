@@ -128,6 +128,53 @@ def test_quota_local_queue_conflicts_and_worker_ambiguity(native,monkeypatch,tmp
     with pytest.raises(ValueError,match="storage limit"):s.save_draft("p",A,{"text":"full"})
     assert not s.list_messages("p",folder="drafts")
 
+def test_folder_counts_transitions_isolation_and_outbox(native):
+    s=MongoMailStore(native);provision(s,"p");provision(s,"q","beta.test","hi@beta.test")
+    keys=("inbox","sent","drafts","archive","spam","trash")
+    zero={k:{"total":0,"unread":0} for k in keys}
+    assert tuple(s.folder_counts("p").keys())==keys
+    assert s.folder_counts("p")==zero and s.folder_counts("q")==zero
+    inbound=incoming.ingest(s,rcpt_to=[A],envelope_from="sender@elsewhere.test",raw=blob(),delivery_id="fc-in")["messages"][0]["id"]
+    s.deliver_inbound(rcpt_to=[A],envelope_from="spam@elsewhere.test",raw=b"Subject: spam\r\n\r\nbody",
+        parsed={"subject":"Spam","text":"spam"},delivery_key="fc-spam",spam=True)
+    s.save_draft("p",A,{"from_addr":A,"to":["r@example.test"],"subject":"Draft","text":"d"})
+    s.save_sent("p",A,A,["r@example.test"],b"sent",{"subject":"Sent","text":"s"},"fc-sent")
+    out.submit(s,"p",from_address=A,to=["r@example.test"],subject="Queued",body="q",idempotency_key="fc-q1")
+    counts=s.folder_counts("p")
+    assert "outbox" not in counts
+    assert counts=={"inbox":{"total":1,"unread":1},"sent":{"total":1,"unread":0},
+                    "drafts":{"total":1,"unread":0},"archive":{"total":0,"unread":0},
+                    "spam":{"total":1,"unread":1},"trash":{"total":0,"unread":0}}
+    assert s.folder_counts("q")==zero
+    s.update_message("p",inbound,is_read=True)
+    assert s.folder_counts("p")["inbox"]=={"total":1,"unread":0}
+    s.update_message("p",inbound,is_read=False)
+    assert s.folder_counts("p")["inbox"]=={"total":1,"unread":1}
+    s.update_message("p",inbound,folder="archive")
+    c=s.folder_counts("p")
+    assert c["inbox"]=={"total":0,"unread":0} and c["archive"]=={"total":1,"unread":1}
+    s.delete_message("p",inbound)
+    c=s.folder_counts("p")
+    assert c["archive"]=={"total":0,"unread":0} and c["trash"]=={"total":1,"unread":1}
+    s.update_message("p",inbound,folder="inbox")
+    c=s.folder_counts("p")
+    assert c["trash"]=={"total":0,"unread":0} and c["inbox"]=={"total":1,"unread":1}
+    s.delete_message("p",inbound);s.purge_message("p",inbound)
+    assert s.folder_counts("p")["trash"]=={"total":0,"unread":0}
+    native.db.mail_items.insert_one({"_id":"legacy1","id":"legacy1","project_id":"p","mailbox":A,
+        "direction":"inbound","folder":"custom_legacy","is_read":False})
+    assert tuple(s.folder_counts("p").keys())==keys
+
+def test_folder_counts_pymongo_error_sanitized(native,monkeypatch):
+    from pymongo.errors import PyMongoError
+    s=MongoMailStore(native)
+    def fail_aggregate(*args,**kwargs):
+        raise PyMongoError("mongodb://secret-host.test")
+    monkeypatch.setattr(native.db.mail_items,"aggregate",fail_aggregate)
+    with pytest.raises(StorageUnavailable,match="Mail storage is unavailable") as exc:
+        s.folder_counts("p")
+    assert "secret-host.test" not in str(exc.value)
+
 def test_schema_upgrade_and_readiness(native):
     d=native.db
     for name in set(d.list_collection_names())-set(SUPPORT_COLLECTIONS):d.drop_collection(name)

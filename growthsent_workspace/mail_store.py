@@ -62,7 +62,8 @@ CREATE TABLE IF NOT EXISTS mail_receipts(
  PRIMARY KEY(project_id,mailbox,direction,delivery_key));
 """
 SCHEMA += "\n"+_DNS_LEASE_TABLE+";\n"
-FOLDERS = frozenset(("inbox","sent","drafts","trash","spam","archive"))
+NATIVE_FOLDERS = ("inbox","sent","drafts","archive","spam","trash")
+FOLDERS = frozenset(NATIVE_FOLDERS)
 MAX_RAW = 16 * 1024 * 1024
 MAX_ATTACHMENTS = 48
 MAX_TEXT = 2 * 1024 * 1024
@@ -411,6 +412,18 @@ class MailStore:
         if not 1<=limit<=200 or offset<0: raise ValueError("Invalid pagination")
         with self._db() as db:
             return [self._view(r) for r in db.execute("SELECT "+self._COLUMNS+",substr(body,1,160) AS preview FROM mail_messages WHERE "+" AND ".join(where)+" ORDER BY created_at DESC,id DESC LIMIT ? OFFSET ?",(*args,limit,offset))]
+    def folder_counts(self,project):
+        with self._db() as db:
+            rows=db.execute(
+                "SELECT folder,COUNT(*),COALESCE(SUM(CASE WHEN is_read=0 THEN 1 ELSE 0 END),0) "
+                "FROM mail_messages WHERE project_id=? GROUP BY folder",
+                (project,),
+            ).fetchall()
+        counts={name:{"total":0,"unread":0} for name in NATIVE_FOLDERS}
+        for folder,total,unread in rows:
+            if folder in counts:
+                counts[folder]={"total":int(total),"unread":int(unread)}
+        return counts
     def thread_messages(self,project,thread_id,limit=50,offset=0):
         """List one mailbox-local thread in chronological order across folders."""
         if not 1<=limit<=200 or offset<0: raise ValueError("Invalid pagination")

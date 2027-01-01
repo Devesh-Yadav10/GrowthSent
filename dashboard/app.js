@@ -33,7 +33,7 @@ const API='/api/workspace', pageSize=40;
 let mailEnabled=true, searchMode="local", awsSetup=false, founderAuthMode=null, clerkConfigured=false;
 let user=null, projects=[], view='home', pid='', space='inbox', selected='', data=null, rows=[];
 let status='open', query='', offset=0, hasMore=false, drawer=false, reading=false;
-let epoch=0, listRun=0, detailRun=0, searchTimer=0, toastTimer=0, lastProject='';
+let epoch=0, listRun=0, detailRun=0, searchTimer=0, toastTimer=0, lastProject='', projectQuery='';
 let setupState=null,setupRun=0;
 const composeModes=new Map(),drafts=new Map();
 const draftKey=(projectId,threadId,mode)=>JSON.stringify([projectId,threadId,mode]);
@@ -87,7 +87,7 @@ async function api(path,{method='GET',body,headers={}}={}){
  if(!r.ok){const e=new Error(typeof d.detail==='string'?d.detail:'Workspace request failed ('+r.status+').');e.status=r.status;throw e}
  return d
 }
-function resetBox(){resetMail();setupRun++;setupState=null;composeModes.clear();drafts.clear();supportWrite=null;clearTimeout(searchTimer);listRun++;detailRun++;pid='';selected='';data=null;rows=[];query='';offset=0;status='open';hasMore=false;drawer=false;reading=false;listBusy=false;detailBusy=false;listError=detailError=projectError=''}
+function resetBox(){resetMail();setupRun++;setupState=null;composeModes.clear();drafts.clear();supportWrite=null;clearTimeout(searchTimer);listRun++;detailRun++;pid='';selected='';data=null;rows=[];query='';projectQuery='';offset=0;status='open';hasMore=false;drawer=false;reading=false;listBusy=false;detailBusy=false;listError=detailError=projectError=''}
 function fail(e){if(e.status===401){logoutLocal();return true}return false}
 function logoutLocal(){if(clerkConfigured&&founderAuthMode==='clerk'){location.assign('/sign-in.html');return}++epoch;resetBox();document.querySelectorAll('dialog[open]').forEach(d=>d.close());user=null;projects=[];lastProject='';view='login';paint();if(location.hash!=='#login')history.replaceState(null,'','#login')}
 function topBar(actions=''){return '<header class="project-top"><div class="project-top-inner">'+brand()+'<nav aria-label="Workspace navigation">'+actions+'</nav></div></header>'}
@@ -95,7 +95,35 @@ function block(title,body){return '<div class="project-shell">'+topBar()+'<main 
 function loginPage(){if(founderAuthMode==='clerk')return block('Founder sign-in',window.Clerk?.loaded?'<p>Continue with your workspace’s Clerk account.</p><button data-act="clerk-signin" class="button primary">Continue with Clerk</button>':'<p>This workspace uses Clerk. The founder sign-in client must be configured on this dashboard before you can sign in here.</p>');return '<div class="project-shell">'+topBar('<a class="button plain small" href="#home">Back to home</a>')+'<main id="main" class="login-wrap"><div class="login-card"><span class="feature-icon">'+icon('inbox',23)+'</span><div class="kicker">FOUNDER WORKSPACE</div><h1>Welcome back<span>.</span></h1><p>Sign in to manage your projects and reply to private conversations.</p><form id="login"><label>Email address<input name="email" type="email" autocomplete="username" required maxlength="254"></label><label>Password<input name="password" type="password" autocomplete="current-password" required maxlength="1024"></label><p role="alert" class="form-err"></p><button class="button primary">Sign in</button></form><small>Use the founder account created by your workspace administrator.</small></div></main></div>'}
 function projectsPage(){
  const back=projects.find(p=>p.id===lastProject)||projects[0];
- return '<div class="project-shell">'+topBar((back?'<a class="button plain small" href="'+dest(back.id)+'">'+icon('inbox',16)+' Back to inbox</a>':'')+'<button class="button plain small" data-act="logout">Sign out</button>')+'<main id="main" class="setup projects-page"><div class="kicker">WORKSPACE</div><h1>Projects</h1><p>'+(mailEnabled?'Each project has a private support desk and a separate mailbox. Choose where to work.':'Each project has a private support desk. Mail is not yet available in this Atlas-backed workspace.')+'</p><button class="button primary project-create" data-act="new-project">'+icon('plus',18)+' New project</button><section class="project-grid" aria-label="Project mailboxes">'+(projectError?'<p class="notice" role="alert">'+esc(projectError)+' <button class="textbtn" data-act="retry">Try again</button></p>':!projects.length?'<div class="project-card"><span class="feature-icon">'+icon('inbox',21)+'</span><div><h2>No projects yet</h2><p>'+(mailEnabled?'Create a project to open its Support Desk and Mail.':'Create a project to open its private Support Desk.')+'</p></div></div>':projects.map(p=>'<article class="project-card"><span class="feature-icon">'+icon('inbox',21)+'</span><div><h2>'+esc(p.name)+'</h2><p>'+esc(p.origin||'No website origin configured')+'</p></div><div class="project-actions"><a class="button plain small" href="'+dest(p.id)+'">Open Support Desk</a>'+(mailEnabled?'<a class="button plain small" href="'+dest(p.id,'mail/inbox')+'">Open Mail</a>':'<span class="button plain small" aria-disabled="true">Mail unavailable</span>')+'<button class="button plain small" data-edit="'+esc(p.id)+'">Edit project</button></div></article>').join(''))+'</section></main></div>'
+ return '<div class="project-shell">'+topBar((back?'<a class="button plain small" href="'+dest(back.id)+'">'+icon('inbox',16)+' Back to inbox</a>':'')+'<button class="button plain small" data-act="logout">Sign out</button>')+'<main id="main" class="setup projects-page"><div class="kicker">WORKSPACE</div><h1>Projects</h1><p>'+(mailEnabled?'Each project has a private support desk and a separate mailbox. Choose where to work.':'Each project has a private support desk. Mail is not yet available in this Atlas-backed workspace.')+'</p><button class="button primary project-create" data-act="new-project">'+icon('plus',18)+' New project</button>'+projectFilter()+'<section class="project-grid" aria-label="Project mailboxes">'+projectCards()+'</section></main></div>'
+}
+function matchingProjects(){
+ const q=projectQuery.trim().toLowerCase();
+ return projects.filter(p=>(p.name+'\n'+(p.origin||'')).toLowerCase().includes(q))
+}
+function projectCount(){return projectQuery.trim()?'Showing '+matchingProjects().length+' of '+projects.length+' projects':''}
+function projectFilter(){
+ if(!projects.length)return '';
+ return '<div class="project-filter" role="search"><label for="project-search">Search projects</label><input id="project-search" type="search" maxlength="200" autocomplete="off" placeholder="Name or website" value="'+esc(projectQuery)+'"><button class="button plain small" id="project-clear" data-act="clear-projects"'+(projectQuery?'':' hidden')+'>Clear search</button><p id="project-count" role="status">'+projectCount()+'</p></div>'
+}
+function projectCards(){
+ if(projectError)return '<p class="notice" role="alert">'+esc(projectError)+' <button class="textbtn" data-act="retry">Try again</button></p>';
+ if(!projects.length)return '<div class="project-card"><span class="feature-icon">'+icon('inbox',21)+'</span><div><h2>No projects yet</h2><p>'+(mailEnabled?'Create a project to open its Support Desk and Mail.':'Create a project to open its private Support Desk.')+'</p></div></div>';
+ const found=matchingProjects();
+ if(!found.length)return '<div class="project-card"><span class="feature-icon">'+icon('search',21)+'</span><div><h2>No matching projects</h2><p>No project name or website matches “'+esc(projectQuery.trim())+'”.</p></div></div>';
+ return found.map(p=>'<article class="project-card"><span class="feature-icon">'+icon('inbox',21)+'</span><div><h2>'+esc(p.name)+'</h2><p>'+esc(p.origin||'No website origin configured')+'</p></div><div class="project-actions"><a class="button plain small" href="'+dest(p.id)+'">Open Support Desk</a>'+(mailEnabled?'<a class="button plain small" href="'+dest(p.id,'mail/inbox')+'">Open Mail</a>':'<span class="button plain small" aria-disabled="true">Mail unavailable</span>')+'<button class="button plain small" data-edit="'+esc(p.id)+'">Edit project</button></div></article>').join('')
+}
+function filterProjects(text){
+ projectQuery=text;
+ root.querySelector('.project-grid').innerHTML=projectCards();
+ document.getElementById('project-count').textContent=projectCount();
+ document.getElementById('project-clear').hidden=!text
+}
+function clearProjects(){
+ const input=document.getElementById('project-search');
+ input.value='';
+ filterProjects('');
+ input.focus()
 }
 function edit(trigger,id){
  const p=projects.find(x=>x.id===id);
@@ -129,8 +157,14 @@ async function checkSetup(){
  if(f){const mode=f.elements.namedItem('mode'),full=mode.querySelector('option[value="overlay_and_page"]');full.disabled=!hasFullPage(setupState);if(full.disabled)mode.value='overlay';f.querySelector('button[type="submit"]').disabled=Boolean(setupState.error)}
 }
 function setup(){const p=project();return '<main id="main" class="setup"><div class="kicker">WIDGET SETUP</div><h1>Connect your app.</h1><p>Install one support button in '+esc(p.name)+'. Visitor messages will arrive in this project’s support desk.</p><div class="setup-card"><span class="feature-icon">'+icon('code',24)+'</span><h2>1. Connect your coding agent</h2><label class="install-label" for="install-url">Project install URL</label><div class="install-row"><input id="install-url" readonly value="'+esc(install(pid))+'"><button class="button plain small" data-act="copy">Copy URL</button></div><p>Website origin: <b>'+esc(p.origin)+'</b>. '+(liveHost()?'Use the same origin when configuring the installer.':'This loopback workspace is for local development only.')+'</p><button class="button plain small" data-edit="'+esc(pid)+'">Edit project</button><details class="mcp-config"><summary>Codex MCP configuration</summary><p>Clone <a class="mcp-doc-link" target="_blank" rel="noopener noreferrer" href="https://github.com/kunalraha-ai/GrowthSent#readme">GrowthSent</a> and install its Python dependencies first. Replace the absolute paths below with your own, add the entry to your MCP configuration, then restart your coding agent.</p><label for="mcp-config-text">Project-specific configuration</label><textarea id="mcp-config-text" readonly rows="5">'+esc(mcpConfig())+'</textarea><button class="button plain small" data-act="copy-mcp">Copy configuration</button></details></div><div class="setup-card"><h2>2. Review your installation plan</h2><p>Ask your agent to inspect your app, recommend support spaces, and show the files it would change. Choose an overlay only or an overlay with a separate full page. Do not apply the plan until you approve its fingerprint below.</p><p id="setup-status" class="setup-check" role="status">'+esc(setupStatus())+'</p><button class="button plain small" data-act="check-setup">Recheck target</button> <a class="button plain small" target="_blank" rel="noopener noreferrer" href="'+esc(install(pid))+'/widget?spaces=general,apps,billing,privacy,bugs">Preview visitor form</a><p>The preview displays every space. Submitting it creates a real conversation here.</p></div>'+approvalForm()+'<a class="button plain small" href="'+dest(pid)+'">'+icon('inbox',16)+' Back to inbox</a></main>'}
+function emptyList(){
+ const searching=query.trim()!=='';
+ const message=searching?'No conversations match this search.':status==='closed'?'No closed conversations here.':DATA[space].empty;
+ const action=searching?'<button class="button plain small" data-act="clear-search">Clear search</button>':'';
+ return '<div class="empty">'+icon('inbox',25)+'<p>'+esc(message)+'</p>'+action+'</div>'
+}
 function listPane(){
- return '<section class="thread-list" aria-label="Conversations"><div class="list-head"><div class="list-title"><h1>'+label(space)+'</h1><button class="iconbtn refresh-btn" data-act="refresh" aria-label="Refresh inbox" title="Refresh inbox">'+icon('refresh',18)+'</button></div><p>'+esc(DATA[space].description)+'</p><p class="mobile-project">'+esc(project().name)+'</p><div class="list-tabs" aria-label="Conversation status">'+['open','closed'].map(s=>'<button data-status="'+s+'" aria-pressed="'+(s===status)+'" class="'+(s===status?'on':'')+'">'+(s==='open'?'Open':'Closed')+'</button>').join('')+'</div></div><div class="rows" aria-busy="'+listBusy+'">'+(listError?'<div class="empty" role="alert"><p>'+esc(listError)+'</p><button class="button plain small" data-act="refresh">Retry</button></div>':listBusy&&!rows.length?'<div class="empty"><p>Loading conversations…</p></div>':rows.length?rows.map(t=>'<button class="thread '+(t.id===selected?'active':'')+'" data-thread="'+esc(t.id)+'" aria-pressed="'+(t.id===selected)+'"><span class="avatar '+cls(t.space)+'">'+esc(initials(t.name))+'</span><span class="thread-main"><span class="sender"><b>'+esc(who(t.name))+'</b></span><strong>'+esc(t.subject)+'</strong></span><span class="thread-meta"><time>'+esc(when(t.updated_at))+'</time></span><span class="thread-badge">'+badge(t.space)+'</span></button>').join(''):'<div class="empty">'+icon('inbox',25)+'<p>'+esc(query?'No conversations match this search.':status==='closed'?'No closed conversations here.':DATA[space].empty)+'</p></div>')+'</div>'+((hasMore||offset>0)?'<nav class="pager" aria-label="Conversation pages">'+(offset?'<button class="button plain small" data-act="prev">Previous</button>':'')+(rows.length?'<span aria-hidden="true">'+(offset+1)+'–'+(offset+rows.length)+'</span><span class="visually-hidden">Showing conversations '+(offset+1)+' to '+(offset+rows.length)+'</span>':'')+(hasMore?'<button class="button plain small" data-act="next">Next</button>':'')+'</nav>':'')+'</section>'
+ return '<section class="thread-list" aria-label="Conversations"><div class="list-head"><div class="list-title"><h1>'+label(space)+'</h1><button class="iconbtn refresh-btn" data-act="refresh" aria-label="Refresh inbox" title="Refresh inbox">'+icon('refresh',18)+'</button></div><p>'+esc(DATA[space].description)+'</p><p class="mobile-project">'+esc(project().name)+'</p><div class="list-tabs" aria-label="Conversation status">'+['open','closed'].map(s=>'<button data-status="'+s+'" aria-pressed="'+(s===status)+'" class="'+(s===status?'on':'')+'">'+(s==='open'?'Open':'Closed')+'</button>').join('')+'</div></div><div class="rows" aria-busy="'+listBusy+'">'+(listError?'<div class="empty" role="alert"><p>'+esc(listError)+'</p><button class="button plain small" data-act="refresh">Retry</button></div>':listBusy&&!rows.length?'<div class="empty"><p>Loading conversations…</p></div>':rows.length?rows.map(t=>'<button class="thread '+(t.id===selected?'active':'')+'" data-thread="'+esc(t.id)+'" aria-pressed="'+(t.id===selected)+'"><span class="avatar '+cls(t.space)+'">'+esc(initials(t.name))+'</span><span class="thread-main"><span class="sender"><b>'+esc(who(t.name))+'</b></span><strong>'+esc(t.subject)+'</strong></span><span class="thread-meta"><time>'+esc(when(t.updated_at))+'</time></span><span class="thread-badge">'+badge(t.space)+'</span></button>').join(''):emptyList())+'</div>'+((hasMore||offset>0)?'<nav class="pager" aria-label="Conversation pages">'+(offset?'<button class="button plain small" data-act="prev">Previous</button>':'')+(rows.length?'<span aria-hidden="true">'+(offset+1)+'–'+(offset+rows.length)+'</span><span class="visually-hidden">Showing conversations '+(offset+1)+' to '+(offset+rows.length)+'</span>':'')+(hasMore?'<button class="button plain small" data-act="next">Next</button>':'')+'</nav>':'')+'</section>'
 }
 function supportComposer(t,imported,visitor){
  const mode=imported?'note':(composeModes.get(t.id)||'reply'),privateMode=mode==='note';
@@ -155,7 +189,8 @@ function paint(){
    unavailable:()=>block('Workspace unavailable','<p role="alert">'+esc(projectError)+'</p><button class="button plain small" data-act="retry">Try again</button>'),
    missing:()=>block('Mailbox unavailable','<p>This project is not available to the signed-in account.</p><a class="button plain small" href="#projects">Back to projects</a>')};
  document.title=(view==='mail'?mailFolders[mail.folder]+' · Mail · '+project().name:view==='box'?(space==='setup'?'Widget setup':label(space))+' · '+project().name:view==='projects'?'Projects':view==='login'?'Sign in':'Private support inbox')+' | GrowthSent';
- root.innerHTML=(pages[view]||pages.home)()
+ root.innerHTML=(pages[view]||pages.home)();
+ if(view==='mail')syncMailSelection()
 }
 function paintList(){if(view!=='box')return;const old=root.querySelector('.thread-list');if(old)old.outerHTML=listPane()}
 function paintReader(){if(view!=='box')return;const old=root.querySelector('.reader');if(old)old.outerHTML=reader();root.querySelector('.desk')?.classList.toggle('reading',reading)}
@@ -176,6 +211,14 @@ async function navigate(){
   lastProject=pid;view='box';if(space!=='setup')listBusy=true;paint();
   if(space==='setup'){await checkSetup()}else{await loadList(); if(e===epoch&&route[3]){if(route[3]===selected){reading=true;paintReader()}else{await openLinkedThread(route[3],e)}}}
  }catch(err){if(e!==epoch)return;if(err.status===401){if(clerkConfigured&&founderAuthMode==='clerk'){location.assign('/sign-in.html');return}user=null;projects=[];lastProject='';view='login'}else{projectError=err.message;view='unavailable'}paint()}
+}
+function clearSearch(){
+ clearTimeout(searchTimer);
+ query='';offset=0;
+ const input=document.getElementById('search');
+ input.value='';
+ input.focus();
+ return loadList()
 }
 async function loadList(keep=false){
  if(view!=='box'||space==='setup')return;
@@ -250,7 +293,7 @@ async function signout(button){
 }
 document.addEventListener('submit',e=>{if(['login','project-form','reply','move-ticket'].includes(e.target.id)){e.preventDefault();saveForm(e.target)}});
 document.addEventListener('change',e=>{if(e.target.id==='project-switch')go(dest(e.target.value,space))});
-document.addEventListener('input',e=>{if(e.target.id==='reply-text'&&data){const mode=e.target.form.dataset.mode;drafts.set(draftKey(pid,data.id,mode),e.target.value);return}if(e.target.id!=='search')return;query=e.target.value;offset=0;clearTimeout(searchTimer);++listRun;++detailRun;selected='';data=null;listBusy=true;listError=detailError='';rows=[];hasMore=false;reading=false;paintList();paintReader();searchTimer=setTimeout(()=>loadList(),170)});
+document.addEventListener('input',e=>{if(e.target.id==='project-search'){filterProjects(e.target.value);return}if(e.target.id==='reply-text'&&data){const mode=e.target.form.dataset.mode;drafts.set(draftKey(pid,data.id,mode),e.target.value);return}if(e.target.id!=='search')return;query=e.target.value;offset=0;clearTimeout(searchTimer);++listRun;++detailRun;selected='';data=null;listBusy=true;listError=detailError='';rows=[];hasMore=false;reading=false;paintList();paintReader();searchTimer=setTimeout(()=>loadList(),170)});
 document.addEventListener('click',async e=>{
  const link=e.target.closest('a[href^="#"]');
  if(drawer&&link&&link.hash===location.hash){root.querySelector('.close-nav')?.click();return}
@@ -269,6 +312,8 @@ document.addEventListener('click',async e=>{
   case 'cancel':el.closest('dialog')?.close();break;
   case 'retry':await navigate();break;
   case 'retry-detail':await openThread(selected,reading);break;
+  case 'clear-search':await clearSearch();break;
+  case 'clear-projects':clearProjects();break;
   case 'refresh':await loadList(true);break;
   case 'prev':offset=Math.max(0,offset-pageSize);await loadList();break;
   case 'next':offset+=pageSize;await loadList();break;
