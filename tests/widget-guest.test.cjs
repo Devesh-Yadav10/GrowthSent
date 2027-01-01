@@ -7,7 +7,8 @@ function harness({hash='',base='http://127.0.0.1:8011',pathname='/p/demo/widget'
  const els=new Map(), storage=new Map(),calls=[],popup=[];
  function el(id){
   if(els.has(id))return els.get(id);
-  const n={value:'',options:[],events:{},hidden:false,dataset:{},style:{},append(){},setAttribute(){},focus(){},select(){},reset(){},replaceChildren(...c){this.options=c;},addEventListener(k,f){this.events[k]=f;},click(){return this.events.click?.({preventDefault(){}});}};
+  const n={value:'',options:[],events:{},hidden:false,dataset:{},style:{},maxLength:{body:8000,reply:8000}[id]||0,append(){},setAttribute(){},focus(){},select(){},reset(){},replaceChildren(...c){this.options=c;},addEventListener(k,f){this.events[k]=f;},click(){return this.events.click?.({preventDefault(){}});}};
+  if(id==='createForm')n.reset=()=>{for(const f of['name','subject','body','space'])el(f).value='';};
   els.set(id,n);return n;
  }
  const location={pathname,origin:base,search:'',hash};const window={addEventListener(){},open:()=>({opener:{},location:{replace:s=>popup.push(s)},close(){}})};
@@ -69,6 +70,31 @@ test('ambiguous sends require an explicit discard before changing a message',asy
  x.el('abandon').click();submit();await wait(()=>x.el('notice').textContent?.startsWith('Message sent'));
  assert.equal(attempts,2);assert.equal(x.el('uncertain').hidden,true);
  assert.notEqual(x.calls[0][1].headers['Idempotency-Key'],x.calls[1][1].headers['Idempotency-Key']);
+});
+test('character counters derive from maxlength, track input and reset',async()=>{
+ const html=fs.readFileSync(path.join(__dirname,'../growthsent_mcp/widget.html'),'utf8');
+ for(const [area,hint] of[['body','body-count'],['reply','reply-count']]){
+  assert.ok(html.includes('id="'+area+'"')&&html.includes('aria-describedby="'+hint+'"')&&html.includes('id="'+hint+'"'));
+ }
+ const x=harness({fetch:(u,o)=>u==='api/requests'?ok({thread,access_token:KEY}):ok(thread)});
+ assert.equal(x.el('body-count').textContent,'0 / 8000');
+ assert.equal(x.el('reply-count').textContent,'0 / 8000');
+ x.el('body').value='a'.repeat(120);x.el('body').events.input();
+ assert.equal(x.el('body-count').textContent,'120 / 8000');
+ x.el('reply').value='hello';x.el('reply').events.input();
+ assert.equal(x.el('reply-count').textContent,'5 / 8000');
+ for(const k of['name','subject','body'])x.el(k).value='Test';
+ x.el('createForm').events.submit({preventDefault(){}});
+ await wait(()=>x.el('notice').textContent?.startsWith('Message sent'));
+ assert.equal(x.el('body-count').textContent,'0 / 8000');
+ x.el('reply').value='again';x.el('reply').events.input();
+ x.el('replyForm').events.submit({preventDefault(){}});
+ await wait(()=>x.el('notice').textContent==='Reply sent.');
+ assert.equal(x.el('reply-count').textContent,'0 / 8000');
+ x.el('body').value='draft';x.el('body').events.input();
+ x.el('newThread').click();x.el('confirmNew').click();
+ assert.equal(x.el('body-count').textContent,'0 / 8000');
+ assert.equal(x.el('compose').hidden,false);
 });
 
 test('a 429 keeps the guest draft and waits for an explicit retry of the same operation', async () => {

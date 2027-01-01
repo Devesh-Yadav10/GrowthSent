@@ -8,6 +8,7 @@ from contextlib import ExitStack
 import importlib.util
 import os
 from pathlib import Path
+import re
 import sys
 import tempfile
 from urllib.request import urlopen
@@ -81,7 +82,7 @@ def test_rendered_mail():
                 page.get_by_label("Label name").fill("Review")
                 page.get_by_role("button",name="Save label").click()
                 expect(page.locator(".mail-records")).to_contain_text("Review")
-                page.get_by_role("link",name="Inbox",exact=True).click()
+                page.get_by_role("link", name=re.compile(r"^Inbox(?:\s|\d|—|$)")).click()
                 page.locator("#mail-select-page").check()
                 page.locator("#mail-bulk-action").select_option(label="Add label: Review")
                 page.locator("#mail-bulk").get_by_role("button",name="Apply").click()

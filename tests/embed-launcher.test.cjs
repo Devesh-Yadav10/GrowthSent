@@ -9,6 +9,7 @@ const css = readFileSync(join(__dirname, '../growthsent_mcp/launcher.css'), 'utf
 
 function harness(width = 1200, height = 800) {
   const nodes = [];
+  let activeElement = null;
   function element(tag) {
     const e = {
       tag, attrs: {}, events: {}, children: [], style: {}, className: '', textContent: '',
@@ -27,7 +28,7 @@ function harness(width = 1200, height = 800) {
         child.parent = this;
         this.children.splice(this.children.indexOf(before), 0, child);
       },
-      focus() {},
+      focus() {activeElement = this;},
       getBoundingClientRect() {
         const left = parseFloat(this.style.left) || width - 196;
         const top = parseFloat(this.style.top) || height - 62;
@@ -51,7 +52,10 @@ function harness(width = 1200, height = 800) {
   const wrap = nodes.find(e => e.className === 'wrap');
   const row = nodes.find(e => e.className === 'row');
   const live = nodes.find(e => e.className === 'live');
-  return {nodes, window, host, handle, toggle, wrap, row, live};
+  return {
+    nodes, window, host, handle, toggle, wrap, row, live,
+    get activeElement() {return activeElement;},
+  };
 }
 const event = extra => ({preventDefault() {}, ...extra});
 
@@ -165,4 +169,52 @@ test('lost pointer capture ends the drag without moving the launcher', () => {
   handle.events.pointermove(event({pointerId: 5, clientX: 100, clientY: 100}));
   assert.equal(host.style.left, undefined);
   assert.equal(host.style.top, undefined);
+});
+
+test('closing the panel with the toggle restores focus to Support', () => {
+  const x = harness();
+
+  x.toggle.events.click();
+  const frame = x.nodes.find(e => e.tag === 'iframe');
+
+  assert.ok(frame);
+  assert.equal(x.activeElement, frame);
+  assert.equal(x.toggle.attrs['aria-expanded'], 'true');
+
+  x.toggle.events.click();
+
+  assert.equal(frame.hidden, true);
+  assert.equal(x.activeElement, x.toggle);
+  assert.equal(x.toggle.attrs['aria-expanded'], 'false');
+
+  x.toggle.events.click();
+
+  assert.equal(frame.hidden, false);
+  assert.equal(x.toggle.attrs['aria-expanded'], 'true');
+  assert.equal(x.activeElement, frame);
+  assert.equal(x.nodes.filter(e => e.tag === 'iframe').length, 1);
+});
+
+test('closing the panel with Escape restores focus to Support', () => {
+  const x = harness();
+
+  x.toggle.events.click();
+  const frame = x.nodes.find(e => e.tag === 'iframe');
+
+  assert.ok(frame);
+  assert.equal(x.activeElement, frame);
+  assert.equal(x.toggle.attrs['aria-expanded'], 'true');
+
+  x.toggle.events.keydown(event({key: 'Escape'}));
+
+  assert.equal(frame.hidden, true);
+  assert.equal(x.activeElement, x.toggle);
+  assert.equal(x.toggle.attrs['aria-expanded'], 'false');
+
+  x.toggle.events.click();
+
+  assert.equal(frame.hidden, false);
+  assert.equal(x.toggle.attrs['aria-expanded'], 'true');
+  assert.equal(x.activeElement, frame);
+  assert.equal(x.nodes.filter(e => e.tag === 'iframe').length, 1);
 });

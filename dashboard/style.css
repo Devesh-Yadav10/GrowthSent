@@ -46,3 +46,9 @@
 @media(max-width:420px){.reader-toolbar .trail{display:none}.reader-toolbar .icon-actions{flex-wrap:wrap;justify-content:flex-end}.reader-toolbar .button{font-size:.74rem}}
 
 .mcp-config a.mcp-doc-link{color:var(--violet-dark);text-decoration:underline;text-underline-offset:2px}
+
+/* Project list filter. */
+.project-filter{display:flex;align-items:center;flex-wrap:wrap;gap:8px;max-width:900px;margin:0 0 16px}
+.project-filter label,.project-filter p{flex-basis:100%;margin:0;font-size:.82rem}.project-filter label{font-weight:650}
+.project-filter input{flex:1;min-width:150px;padding:10px 12px;background:#fff;color:var(--ink);border:1px solid var(--line);border-radius:8px}
+.project-filter .button{margin:0}.project-filter .button[hidden],.project-filter p:empty{display:none}

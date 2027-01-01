@@ -8,7 +8,7 @@ import time
 from email.message import EmailMessage
 from email.policy import SMTP
 from pymongo import ReturnDocument
-from pymongo.errors import DuplicateKeyError
+from pymongo.errors import DuplicateKeyError, PyMongoError
 from . import mail_store as m
 from . import mail_outbound as out
 from .storage import StorageUnavailable
@@ -343,6 +343,21 @@ class MongoMailStore:
         for field,value in (("from_addr",sender),("subject",subject)):
             if value:query[field]={"$regex":re.escape(m._field(value,200)),"$options":"i"}
         return self._listing(query,-1,limit,offset)
+    def folder_counts(self,project):
+        try:
+            rows=list(self.db.mail_items.aggregate([
+                {"$match":{"project_id":project}},
+                {"$group":{"_id":"$folder","total":{"$sum":1},
+                           "unread":{"$sum":{"$cond":[{"$eq":["$is_read",False]},1,0]}}}},
+            ]))
+        except PyMongoError:
+            raise StorageUnavailable("Mail storage is unavailable") from None
+        counts={name:{"total":0,"unread":0} for name in m.NATIVE_FOLDERS}
+        for row in rows:
+            folder=row.get("_id")
+            if folder in counts:
+                counts[folder]={"total":int(row["total"]),"unread":int(row["unread"])}
+        return counts
     def thread_messages(self,project,thread_id,limit=50,offset=0):
         _page(limit,offset);query={"project_id":project,"thread_id":thread_id}
         if not self.db.mail_items.find_one(query,{"_id":1}):raise KeyError("Thread not found")
