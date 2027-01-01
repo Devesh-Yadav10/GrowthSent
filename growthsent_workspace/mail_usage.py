@@ -1,8 +1,10 @@
 """Owner-only persisted mailbox and queue quota counters."""
+import sqlite3
 from fastapi import APIRouter, Depends, HTTPException, Request
 from .api import PREFIX, OwnerRoute, project_for_owner
-from .mail_store import MAX_QUOTA
+from .mail_store import MAX_QUOTA, NATIVE_FOLDERS
 from .mail_outbound import MAX_PENDING_BYTES
+from .storage import StorageUnavailable
 
 router = APIRouter(prefix=f"{PREFIX}/projects/{{project_id}}/mail",
                    route_class=OwnerRoute, tags=["Project webmail usage"])
@@ -33,3 +35,16 @@ def storage_usage(request: Request, project: dict = Depends(project_for_owner)):
                             (pid,)).fetchone()[0]
     return {"scope":"project", "used_bytes":used, "limit_bytes":MAX_QUOTA,
             "queued_bytes":queued, "queued_limit_bytes":MAX_PENDING_BYTES}
+
+@router.get("/folders")
+def folder_counts(request: Request, project: dict = Depends(project_for_owner)):
+    store = getattr(request.app.state, "mail_store", None)
+    if store is None or not hasattr(store, "folder_counts"):
+        raise HTTPException(503, "Mail storage is unavailable")
+    try:
+        counts = store.folder_counts(project["id"])
+    except (StorageUnavailable, sqlite3.Error):
+        raise HTTPException(503, "Mail storage is unavailable") from None
+    if not isinstance(counts, dict) or set(counts) != set(NATIVE_FOLDERS):
+        raise HTTPException(503, "Mail storage is unavailable")
+    return {"scope": "project", "folders": {name: counts[name] for name in NATIVE_FOLDERS}}

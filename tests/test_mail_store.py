@@ -94,4 +94,44 @@ class StoreTest(unittest.TestCase):
         with self.assertRaises(ValueError): self.s.update_message('p',draft['id'],folder='sent')
         self.assertEqual(1,len(self.s.list_messages('p',folder='drafts')))
 
+    def test_folder_counts_transitions_isolation_and_outbox(self):
+        from growthsent_workspace import mail_outbound
+        keys=('inbox','sent','drafts','archive','spam','trash')
+        zero={k:{'total':0,'unread':0} for k in keys}
+        self.assertEqual(tuple(self.s.folder_counts('p').keys()),keys)
+        self.assertEqual(self.s.folder_counts('p'),zero)
+        self.assertEqual(self.s.folder_counts('q'),zero)
+        inbound=self.receive(key='cnt-in')['messages'][0]['id']
+        self.s.deliver_inbound(rcpt_to=['sam@one.test'],delivery_key='cnt-spam',raw=b'Subject: spam\r\n\r\nbody',
+            spam=True,envelope_from='spammer@outside.test',parsed={'subject':'Spam','text':'spam'})
+        self.s.save_draft('p','sam@one.test',{'from_addr':'sam@one.test','to':['a@outside.test'],'subject':'Draft','text':'d'})
+        self.s.save_sent('p','sam@one.test','sam@one.test',['a@outside.test'],b'sent',{'subject':'Sent','text':'s'},'cnt-sent')
+        mail_outbound.submit(self.s,'p',from_address='sam@one.test',to=['a@outside.test'],subject='Queued',body='q',idempotency_key='cnt-q1')
+        counts=self.s.folder_counts('p')
+        self.assertNotIn('outbox',counts)
+        self.assertEqual(counts,{'inbox':{'total':1,'unread':1},'sent':{'total':1,'unread':0},
+                                 'drafts':{'total':1,'unread':0},'archive':{'total':0,'unread':0},
+                                 'spam':{'total':1,'unread':1},'trash':{'total':0,'unread':0}})
+        self.assertEqual(self.s.folder_counts('q'),zero)
+        self.s.update_message('p',inbound,is_read=True)
+        self.assertEqual(self.s.folder_counts('p')['inbox'],{'total':1,'unread':0})
+        self.s.update_message('p',inbound,is_read=False)
+        self.assertEqual(self.s.folder_counts('p')['inbox'],{'total':1,'unread':1})
+        self.s.update_message('p',inbound,folder='archive')
+        c=self.s.folder_counts('p')
+        self.assertEqual((c['inbox'],c['archive']),({'total':0,'unread':0},{'total':1,'unread':1}))
+        self.s.delete_message('p',inbound)
+        c=self.s.folder_counts('p')
+        self.assertEqual((c['archive'],c['trash']),({'total':0,'unread':0},{'total':1,'unread':1}))
+        self.s.update_message('p',inbound,folder='inbox')
+        c=self.s.folder_counts('p')
+        self.assertEqual((c['trash'],c['inbox']),({'total':0,'unread':0},{'total':1,'unread':1}))
+        self.s.delete_message('p',inbound)
+        self.s.purge_message('p',inbound)
+        self.assertEqual(self.s.folder_counts('p')['trash'],{'total':0,'unread':0})
+        # Unexpected legacy folder string is ignored rather than exposed.
+        with self.s._db(True) as db:
+            db.execute("INSERT INTO mail_messages VALUES('legacy1','p','sam@one.test','inbound','custom_legacy',0,0,'2026-01-01','2026-01-01','t1','s','f@x.test','b','{}',X'61',1)")
+        self.assertEqual(tuple(self.s.folder_counts('p').keys()),keys)
+
 if __name__=='__main__': unittest.main()
